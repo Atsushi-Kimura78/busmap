@@ -27,7 +27,18 @@ private val LightColors = lightColorScheme(
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002)
+    onErrorContainer = Color(0xFF410002),
+    surfaceDim = Color(0xFFDFE3DE),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF6F9F5),
+    surfaceContainer = Color(0xFFF0F3EE),
+    surfaceContainerHigh = Color(0xFFEAEEE9),
+    surfaceContainerHighest = Color(0xFFE4E8E3),
+    inverseSurface = Color(0xFF2E312F),
+    inverseOnSurface = Color(0xFFF0F1ED),
+    inversePrimary = Color(0xFF6FD98A),
+    scrim = Color(0xFF000000)
 )
 
 private val DarkColors = darkColorScheme(
@@ -50,7 +61,18 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6)
+    onErrorContainer = Color(0xFFFFDAD6),
+    surfaceDim = Color(0xFF111412),
+    surfaceBright = Color(0xFF363A37),
+    surfaceContainerLowest = Color(0xFF0C0F0D),
+    surfaceContainerLow = Color(0xFF191C1A),
+    surfaceContainer = Color(0xFF1D211E),
+    surfaceContainerHigh = Color(0xFF272B28),
+    surfaceContainerHighest = Color(0xFF323633),
+    inverseSurface = Color(0xFFE1E3DF),
+    inverseOnSurface = Color(0xFF2E312F),
+    inversePrimary = Color(0xFF1A7F37),
+    scrim = Color(0xFF000000)
 )
 
 @Composable

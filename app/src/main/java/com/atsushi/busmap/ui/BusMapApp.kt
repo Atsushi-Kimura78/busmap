@@ -1,6 +1,6 @@
 package com.atsushi.busmap.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.DirectionsBus
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,7 +37,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,13 +63,9 @@ fun BusMapApp(viewModel: BusViewModel) {
 
     Scaffold(
         topBar = {
-            Column(modifier = Modifier) {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
                 TopAppBar(
                     title = { Text("busmap") },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface
-                    ),
                     actions = {
                         IconButton(onClick = { viewModel.refresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "更新")
@@ -78,42 +75,46 @@ fun BusMapApp(viewModel: BusViewModel) {
                         }
                     }
                 )
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        val ops = Operator.values()
-                        ops.forEachIndexed { index, op ->
-                            SegmentedButton(
-                                selected = state.operator == op,
-                                onClick = { viewModel.selectOperator(op) },
-                                shape = SegmentedButtonDefaults.itemShape(index, ops.size)
-                            ) {
-                                Text(op.labelJa)
-                            }
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                ) {
+                    val ops = Operator.values()
+                    ops.forEachIndexed { index, op ->
+                        SegmentedButton(
+                            selected = state.operator == op,
+                            onClick = { viewModel.selectOperator(op) },
+                            shape = SegmentedButtonDefaults.itemShape(index, ops.size)
+                        ) {
+                            Text(op.labelJa)
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp
-            ) {
+            NavigationBar {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.Place, contentDescription = null) },
+                    icon = {
+                        Icon(
+                            if (tab == 0) Icons.Filled.Map else Icons.Outlined.Map,
+                            contentDescription = null
+                        )
+                    },
                     label = { Text("地図") }
                 )
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    icon = {
+                        Icon(
+                            if (tab == 1) Icons.Filled.DirectionsBus else Icons.Outlined.DirectionsBus,
+                            contentDescription = null
+                        )
+                    },
                     label = { Text("バス停") }
                 )
             }
