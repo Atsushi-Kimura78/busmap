@@ -668,7 +668,7 @@ fun MapTab(
             if (needsKey) {
                 KeyGuidanceCard(onOpenSettings = onOpenSettings)
             }
-            if (showCount) {
+            if (showCount && selectedBus == null) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
@@ -682,15 +682,14 @@ fun MapTab(
                     )
                 }
             }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.End
-        ) {
+            if (selectedBus != null) {
+                SelectedBusCard(
+                    bus = selectedBus,
+                    state = state,
+                    othersCount = selectedIds.size - 1,
+                    onClose = { selectedIds = emptyList() }
+                )
+            }
             FloatingActionButton(
                 onClick = {
                     if (hasLocationPermission(context)) {
@@ -707,18 +706,13 @@ fun MapTab(
                 },
                 elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                // コンパス（右上）と重ならないよう少し下げる
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 16.dp)
             ) {
                 Icon(Icons.Default.LocationOn, contentDescription = "現在地")
-            }
-            if (selectedBus != null) {
-                Spacer(Modifier.height(12.dp))
-                SelectedBusCard(
-                    bus = selectedBus,
-                    state = state,
-                    othersCount = selectedIds.size - 1,
-                    onClose = { selectedIds = emptyList() }
-                )
             }
         }
     }
