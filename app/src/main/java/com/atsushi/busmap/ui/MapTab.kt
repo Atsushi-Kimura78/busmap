@@ -4,6 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.location.Location
 import android.os.Looper
@@ -41,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -64,22 +68,31 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.sin
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val SOURCE_ID = "buses"
 private const val LAYER_ID = "buses-layer"
 private const val PROP_ID = "id"
 private const val PROP_OPERATOR = "operator"
+private const val PROP_FACING = "facing"
+
+private const val IMG_BUS_TOEI_R = "bus-toei-r"
+private const val IMG_BUS_TOEI_L = "bus-toei-l"
+private const val IMG_BUS_TOKYU_R = "bus-tokyu-r"
+private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
+private const val IMG_ME_PERSON = "my-location-person"
 
 private const val ME_DOT_SOURCE_ID = "my-location-dot"
 private const val ME_ACC_SOURCE_ID = "my-location-accuracy"
@@ -89,6 +102,164 @@ private const val ME_DOT_LAYER_ID = "my-location-dot-layer"
 private const val ME_COLOR = "#1a73e8"
 
 private fun busKey(bus: BusVehicle): String = bus.operator.name + "|" + bus.id
+
+// Side-view bus facing RIGHT.
+private fun createBusBitmap(bandColor: Int): Bitmap {
+    val w = 84
+    val h = 56
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val body = RectF(4f, 4f, 80f, 45f)
+    val radius = 9f
+    val wheelY = 45f
+    val wheelR = 8f
+    val wheelXs = floatArrayOf(22f, 62f)
+
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    val whiteStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = 5f
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    // Outer white outline (body + wheels)
+    c.drawRoundRect(body, radius, radius, whiteStroke)
+    for (x in wheelXs) c.drawCircle(x, wheelY, wheelR + 2.5f, white)
+
+    // Cream body
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFDF5.toInt()
+    }
+    c.drawRoundRect(body, radius, radius, fill)
+
+    // Accent bands clipped to the body silhouette
+    c.save()
+    val clip = Path().apply { addRoundRect(body, radius, radius, Path.Direction.CW) }
+    c.clipPath(clip)
+    val band = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = bandColor
+    }
+    // Roof stripe
+    c.drawRect(RectF(4f, 4f, 80f, 8f), band)
+    // Lower body band
+    c.drawRect(RectF(4f, 31f, 80f, 39f), band)
+    c.restore()
+
+    // Windows along the upper body
+    val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFBFD4E4.toInt()
+    }
+    var wx = 9f
+    for (i in 0 until 4) {
+        c.drawRoundRect(RectF(wx, 12f, wx + 11f, 25f), 2.5f, 2.5f, glass)
+        wx += 14f
+    }
+    // Front windshield at the right end
+    c.drawRoundRect(RectF(65f, 12f, 76f, 28f), 4f, 4f, glass)
+
+    // Thin operator-color edge line around the body
+    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = bandColor
+        strokeWidth = 1.6f
+    }
+    c.drawRoundRect(body, radius, radius, edge)
+
+    // Wheels with hubcaps
+    val tire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF263238.toInt()
+    }
+    val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFE0E0E0.toInt()
+    }
+    for (x in wheelXs) {
+        c.drawCircle(x, wheelY, wheelR, tire)
+        c.drawCircle(x, wheelY, 3.5f, hub)
+    }
+    return bmp
+}
+
+private fun flipHorizontally(src: Bitmap): Bitmap {
+    val m = Matrix().apply { postScale(-1f, 1f) }
+    return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+}
+
+// Full-body pictogram
+private fun createPersonBitmap(): Bitmap {
+    val w = 48
+    val h = 72
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+
+    val headCx = 24f
+    val headCy = 12f
+    val headR = 9f
+    val torso = RectF(15f, 24f, 33f, 48f)
+    val torsoR = 7f
+
+    val blue = 0xFF1A73E8.toInt()
+    val whiteC = 0xFFFFFFFF.toInt()
+
+    val whiteStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = whiteC
+        strokeWidth = 6f
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    val whiteLimb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = whiteC
+        strokeWidth = 11f
+        strokeCap = Paint.Cap.ROUND
+    }
+    val blueLimb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = blue
+        strokeWidth = 6f
+        strokeCap = Paint.Cap.ROUND
+    }
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = blue
+    }
+
+    // White outlines first
+    c.drawLine(18f, 29f, 7f, 45f, whiteLimb)
+    c.drawLine(30f, 29f, 41f, 45f, whiteLimb)
+    c.drawLine(20f, 46f, 18f, 65f, whiteLimb)
+    c.drawLine(28f, 46f, 30f, 65f, whiteLimb)
+    c.drawRoundRect(torso, torsoR, torsoR, whiteStroke)
+    c.drawCircle(headCx, headCy, headR, whiteStroke)
+
+    // Blue fills on top
+    c.drawLine(18f, 29f, 7f, 45f, blueLimb)
+    c.drawLine(30f, 29f, 41f, 45f, blueLimb)
+    c.drawLine(20f, 46f, 18f, 65f, blueLimb)
+    c.drawLine(28f, 46f, 30f, 65f, blueLimb)
+    c.drawRoundRect(torso, torsoR, torsoR, fill)
+    c.drawCircle(headCx, headCy, headR, fill)
+    return bmp
+}
+
+private fun computeBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val phi1 = Math.toRadians(lat1)
+    val phi2 = Math.toRadians(lat2)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val y = sin(dLon) * cos(phi2)
+    val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLon)
+    val deg = Math.toDegrees(atan2(y, x))
+    return (deg + 360.0) % 360.0
+}
 
 @Composable
 fun MapTab(
@@ -133,18 +304,35 @@ fun MapTab(
                 style.addSource(
                     GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
                 )
-                val colorExpr = Expression.match(
+                val toeiR = createBusBitmap(0xFF00A040.toInt())
+                val tokyuR = createBusBitmap(0xFFD32F2F.toInt())
+                style.addImage(IMG_BUS_TOEI_R, toeiR)
+                style.addImage(IMG_BUS_TOEI_L, flipHorizontally(toeiR))
+                style.addImage(IMG_BUS_TOKYU_R, tokyuR)
+                style.addImage(IMG_BUS_TOKYU_L, flipHorizontally(tokyuR))
+                style.addImage(IMG_ME_PERSON, createPersonBitmap())
+                val toeiExpr = Expression.match(
+                    Expression.get(PROP_FACING),
+                    Expression.literal(IMG_BUS_TOEI_R),
+                    Expression.stop("l", Expression.literal(IMG_BUS_TOEI_L))
+                )
+                val tokyuExpr = Expression.match(
+                    Expression.get(PROP_FACING),
+                    Expression.literal(IMG_BUS_TOKYU_R),
+                    Expression.stop("l", Expression.literal(IMG_BUS_TOKYU_L))
+                )
+                val iconExpr = Expression.match(
                     Expression.get(PROP_OPERATOR),
-                    Expression.color(Operator.TOEI.uiColor().toArgb()),
-                    Expression.stop(Operator.TOEI.name, Expression.color(Operator.TOEI.uiColor().toArgb())),
-                    Expression.stop(Operator.TOKYU.name, Expression.color(Operator.TOKYU.uiColor().toArgb()))
+                    Expression.literal(IMG_BUS_TOEI_R),
+                    Expression.stop(Operator.TOEI.name, toeiExpr),
+                    Expression.stop(Operator.TOKYU.name, tokyuExpr)
                 )
                 style.addLayer(
-                    CircleLayer(LAYER_ID, SOURCE_ID).withProperties(
-                        PropertyFactory.circleRadius(7f),
-                        PropertyFactory.circleColor(colorExpr),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"),
-                        PropertyFactory.circleStrokeWidth(2f)
+                    SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(iconExpr),
+                        PropertyFactory.iconSize(0.4f),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
                     )
                 )
 
@@ -169,11 +357,11 @@ fun MapTab(
                     )
                 )
                 style.addLayer(
-                    CircleLayer(ME_DOT_LAYER_ID, ME_DOT_SOURCE_ID).withProperties(
-                        PropertyFactory.circleRadius(8f),
-                        PropertyFactory.circleColor(ME_COLOR),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"),
-                        PropertyFactory.circleStrokeWidth(3f)
+                    SymbolLayer(ME_DOT_LAYER_ID, ME_DOT_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(IMG_ME_PERSON),
+                        PropertyFactory.iconSize(0.45f),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
                     )
                 )
                 styleReady = true
@@ -470,12 +658,21 @@ private fun buildFeatures(
 ): FeatureCollection {
     val features = ArrayList<Feature>(buses.size)
     for (bus in buses) {
-        val pole = bus.fromPoleId?.let { poles[it] }
-            ?: bus.toPoleId?.let { poles[it] }
-            ?: continue
+        val fromPole = bus.fromPoleId?.let { poles[it] }
+        val toPole = bus.toPoleId?.let { poles[it] }
+        val pole = fromPole ?: toPole ?: continue
         val feature = Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat))
+        val bearing = if (fromPole != null && toPole != null &&
+            (fromPole.lat != toPole.lat || fromPole.lon != toPole.lon)
+        ) {
+            computeBearing(fromPole.lat, fromPole.lon, toPole.lat, toPole.lon)
+        } else {
+            0.0
+        }
+        val facing = if (bearing >= 0.0 && bearing < 180.0) "r" else "l"
         feature.addStringProperty(PROP_ID, bus.id)
         feature.addStringProperty(PROP_OPERATOR, bus.operator.name)
+        feature.addStringProperty(PROP_FACING, facing)
         features.add(feature)
     }
     return FeatureCollection.fromFeatures(features)
