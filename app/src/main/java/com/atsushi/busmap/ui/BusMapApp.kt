@@ -292,12 +292,19 @@ fun BusMapApp(viewModel: BusViewModel) {
                         state = state,
                         onOpenSettings = { showSettings = true },
                         onBusSelected = { viewModel.onBusSelected(it) },
+                        onSelectStop = { viewModel.selectStop(it) },
+                        onToggleFavorite = { viewModel.toggleFavorite(it) },
+                        onMapFocusConsumed = { viewModel.consumeMapFocus() },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     StopsTab(
                         state = state,
                         onSelectStop = { viewModel.selectStop(it) },
+                        onShowOnMap = {
+                            viewModel.showStopOnMap(it)
+                            tab = 0
+                        },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onOpenSettings = { showSettings = true },
                         modifier = Modifier.fillMaxSize()

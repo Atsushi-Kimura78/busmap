@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -133,6 +135,15 @@ private const val ME_ACC_FILL_LAYER_ID = "my-location-accuracy-fill"
 private const val ME_ACC_LINE_LAYER_ID = "my-location-accuracy-line"
 private const val ME_DOT_LAYER_ID = "my-location-dot-layer"
 private const val ME_COLOR = "#1a73e8"
+
+private const val FAV_SOURCE_ID = "favorite-stops"
+private const val FAV_LAYER_ID = "favorite-stops-layer"
+private const val FAV_IMAGE_PREFIX = "fav:"
+private const val PROP_POLE_ID = "poleId"
+private const val PROP_ICON = "icon"
+
+private const val STOP_HL_SOURCE_ID = "selected-stop-highlight"
+private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 
 // Badge bitmaps are 144px with a ~130px badge circle (about 3x final size).
 // Rendered dp ~= bitmapPx * iconSize / density => 130 * 0.42 / 2.75 ~= 20dp on a Pixel 9a.
@@ -329,6 +340,74 @@ private fun createPersonBitmap(): Bitmap {
     return bmp
 }
 
+// White pill label with a yellow star and the stop name. Drawn at device density so iconSize=1 is true dp.
+private fun createFavoriteStopBitmap(title: String, density: Float): Bitmap {
+    val d = density
+    val h = 28f * d
+    val margin = 5f * d
+    val padH = 10f * d
+    val starSize = 16f * d
+    val gap = 4f * d
+    val maxPillW = 160f * d
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF333333.toInt()
+        textSize = 13f * d
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    val maxTextW = maxPillW - padH * 2f - starSize - gap
+    var label = title
+    if (textPaint.measureText(label) > maxTextW) {
+        var n = label.length
+        while (n > 0 && textPaint.measureText(label.substring(0, n) + "…") > maxTextW) n--
+        label = label.substring(0, n) + "…"
+    }
+    val textW = textPaint.measureText(label)
+    val pillW = padH * 2f + starSize + gap + textW
+    val bmp = Bitmap.createBitmap(
+        (pillW + margin * 2f).toInt() + 1,
+        (h + margin * 2f).toInt() + 1,
+        Bitmap.Config.ARGB_8888
+    )
+    val c = Canvas(bmp)
+    val pill = RectF(margin, margin, margin + pillW, margin + h)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+        setShadowLayer(3f * d, 0f, 1f * d, 0x55000000)
+    }
+    c.drawRoundRect(pill, h / 2f, h / 2f, fill)
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFF9A825.toInt()
+        strokeWidth = 1f * d
+    }
+    c.drawRoundRect(pill, h / 2f, h / 2f, stroke)
+
+    val cx = margin + padH + starSize / 2f
+    val cy = margin + h / 2f
+    val outer = starSize / 2f
+    val inner = outer * 0.42f
+    val star = Path()
+    for (i in 0 until 10) {
+        val r = if (i % 2 == 0) outer else inner
+        val ang = -Math.PI / 2.0 + i * Math.PI / 5.0
+        val x = cx + (r * cos(ang)).toFloat()
+        val y = cy + (r * sin(ang)).toFloat()
+        if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+    }
+    star.close()
+    val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFF9A825.toInt()
+    }
+    c.drawPath(star, starPaint)
+
+    val fm = textPaint.fontMetrics
+    val baseline = cy - (fm.ascent + fm.descent) / 2f
+    c.drawText(label, margin + padH + starSize + gap, baseline, textPaint)
+    return bmp
+}
+
 private fun computeBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val phi1 = Math.toRadians(lat1)
     val phi2 = Math.toRadians(lat2)
@@ -344,9 +423,13 @@ fun MapTab(
     state: BusUiState,
     onOpenSettings: () -> Unit,
     onBusSelected: (BusVehicle?) -> Unit,
+    onSelectStop: (String?) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onMapFocusConsumed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val currentOnSelectStop by rememberUpdatedState(onSelectStop)
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember { MapView(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -473,6 +556,33 @@ fun MapTab(
                     )
                 )
 
+                // Selected stop highlight (above the bus layer, below favorite stars)
+                style.addSource(
+                    GeoJsonSource(STOP_HL_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addLayer(
+                    CircleLayer(STOP_HL_LAYER_ID, STOP_HL_SOURCE_ID).withProperties(
+                        PropertyFactory.circleRadius(14f),
+                        PropertyFactory.circleColor("#F9A825"),
+                        PropertyFactory.circleOpacity(0.25f),
+                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeWidth(2f)
+                    )
+                )
+
+                // Favorite stop stars (above highlight, below my-location)
+                style.addSource(
+                    GeoJsonSource(FAV_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addLayer(
+                    SymbolLayer(FAV_LAYER_ID, FAV_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(Expression.get(PROP_ICON)),
+                        PropertyFactory.iconSize(1f),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    )
+                )
+
                 // My-location layers (above the bus layer)
                 style.addSource(
                     GeoJsonSource(ME_ACC_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
@@ -505,6 +615,16 @@ fun MapTab(
             }
             m.addOnMapClickListener { latLng ->
                 val p = m.projection.toScreenLocation(latLng)
+                val starPad = 28f
+                val starRect = RectF(p.x - starPad, p.y - starPad, p.x + starPad, p.y + starPad)
+                val starPoleId = m.queryRenderedFeatures(starRect, FAV_LAYER_ID).firstNotNullOfOrNull {
+                    if (it.hasProperty(PROP_POLE_ID)) it.getStringProperty(PROP_POLE_ID) else null
+                }
+                if (starPoleId != null) {
+                    selectedIds = emptyList()
+                    currentOnSelectStop(starPoleId)
+                    return@addOnMapClickListener true
+                }
                 val pad = 24f
                 val rect = RectF(p.x - pad, p.y - pad, p.x + pad, p.y + pad)
                 val features = m.queryRenderedFeatures(rect, LAYER_ID)
@@ -516,6 +636,7 @@ fun MapTab(
                     }
                 }.distinct()
                 selectedIds = ids
+                currentOnSelectStop(null)
                 ids.isNotEmpty()
             }
         }
@@ -655,6 +776,56 @@ fun MapTab(
         }
     }
 
+    val addedFavImages = remember { mutableSetOf<String>() }
+
+    LaunchedEffect(styleReady, map, state.favoritePoleIds, state.polesById) {
+        if (!styleReady) return@LaunchedEffect
+        val style = map?.style ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(FAV_SOURCE_ID) ?: return@LaunchedEffect
+        val density = context.resources.displayMetrics.density
+        val features = ArrayList<Feature>()
+        val current = HashSet<String>()
+        for (poleId in state.favoritePoleIds) {
+            val pole = state.polesById[poleId] ?: continue
+            val imageName = FAV_IMAGE_PREFIX + pole.id
+            style.addImage(imageName, createFavoriteStopBitmap(pole.title, density))
+            current.add(imageName)
+            val feature = Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat))
+            feature.addStringProperty(PROP_POLE_ID, pole.id)
+            feature.addStringProperty(PROP_ICON, imageName)
+            features.add(feature)
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+        for (name in addedFavImages) {
+            if (name !in current) style.removeImage(name)
+        }
+        addedFavImages.clear()
+        addedFavImages.addAll(current)
+    }
+
+    LaunchedEffect(styleReady, map, state.selectedStopPoleId, state.polesById) {
+        if (!styleReady) return@LaunchedEffect
+        val style = map?.style ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(STOP_HL_SOURCE_ID) ?: return@LaunchedEffect
+        val pole = state.selectedStopPoleId?.let { state.polesById[it] }
+        if (pole == null) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+        } else {
+            source.setGeoJson(Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)))
+        }
+    }
+
+    LaunchedEffect(styleReady, map, state.mapFocusSeq) {
+        if (!styleReady) return@LaunchedEffect
+        val m = map ?: return@LaunchedEffect
+        val poleId = state.mapFocusPoleId ?: return@LaunchedEffect
+        val pole = state.polesById[poleId]
+        if (pole != null) {
+            m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(pole.lat, pole.lon), 16.0))
+        }
+        onMapFocusConsumed()
+    }
+
     fun moveToMyLocation() {
         requestLocation(context) { lat, lon ->
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), 15.0))
@@ -680,6 +851,9 @@ fun MapTab(
         onBusSelected(selectedBus)
     }
 
+    val selectedStopPole: BusStopPole? =
+        if (selectedBus == null) state.selectedStopPoleId?.let { state.polesById[it] } else null
+
     val needsKey = state.needsKey
     val showCount = state.selectedOperators.any { it != Operator.TOKYU || state.consumerKeySet }
 
@@ -699,7 +873,7 @@ fun MapTab(
             if (needsKey) {
                 KeyGuidanceCard(onOpenSettings = onOpenSettings)
             }
-            if (showCount && selectedBus == null) {
+            if (showCount && selectedBus == null && selectedStopPole == null) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surface,
@@ -719,6 +893,16 @@ fun MapTab(
                     state = state,
                     othersCount = selectedIds.size - 1,
                     onClose = { selectedIds = emptyList() }
+                )
+            }
+            if (selectedStopPole != null) {
+                SelectedStopCard(
+                    pole = selectedStopPole,
+                    state = state,
+                    isFavorite = selectedStopPole.id in state.favoritePoleIds,
+                    onToggleFavorite = { onToggleFavorite(selectedStopPole.id) },
+                    onClose = { onSelectStop(null) },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             // 地図コントロール（右寄せ。カードの下に自然に配置される）
