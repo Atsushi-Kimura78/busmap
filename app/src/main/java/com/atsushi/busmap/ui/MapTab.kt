@@ -101,14 +101,39 @@ private const val ME_ACC_LINE_LAYER_ID = "my-location-accuracy-line"
 private const val ME_DOT_LAYER_ID = "my-location-dot-layer"
 private const val ME_COLOR = "#1a73e8"
 
+// Badge bitmaps are 144px with a ~130px badge circle (about 3x final size).
+// Rendered dp ~= bitmapPx * iconSize / density => 130 * 0.42 / 2.75 ~= 20dp on a Pixel 9a.
+private const val BADGE_ICON_SIZE = 0.42f
+private const val BADGE_CANVAS = 144
+private const val BADGE_CX = 72f
+private const val BADGE_CY = 70f
+private const val BADGE_R = 65f
+private const val BADGE_RING = 12f
+
 private fun busKey(bus: BusVehicle): String = bus.operator.name + "|" + bus.id
 
-// Side-view bus facing RIGHT.
-private fun createBusBitmap(bandColor: Int): Bitmap {
-    val w = 84
-    val h = 56
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bmp)
+// Draws white circular badge with colored ring and subtle shadow.
+private fun drawBadge(c: Canvas, ringColor: Int) {
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x44000000
+    }
+    c.drawCircle(BADGE_CX, BADGE_CY + 4f, BADGE_R, shadow)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    c.drawCircle(BADGE_CX, BADGE_CY, BADGE_R, fill)
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = ringColor
+        strokeWidth = BADGE_RING
+    }
+    c.drawCircle(BADGE_CX, BADGE_CY, BADGE_R - BADGE_RING / 2f, ring)
+}
+
+// Side-view bus facing RIGHT, drawn in an 84x56 coordinate space.
+private fun drawBusIcon(c: Canvas, bandColor: Int) {
     val body = RectF(4f, 4f, 80f, 45f)
     val radius = 9f
     val wheelY = 45f
@@ -126,18 +151,15 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Outer white outline (body + wheels)
     c.drawRoundRect(body, radius, radius, whiteStroke)
     for (x in wheelXs) c.drawCircle(x, wheelY, wheelR + 2.5f, white)
 
-    // Cream body
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFFFFFDF5.toInt()
     }
     c.drawRoundRect(body, radius, radius, fill)
 
-    // Accent bands clipped to the body silhouette
     c.save()
     val clip = Path().apply { addRoundRect(body, radius, radius, Path.Direction.CW) }
     c.clipPath(clip)
@@ -145,13 +167,10 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
         style = Paint.Style.FILL
         color = bandColor
     }
-    // Roof stripe
     c.drawRect(RectF(4f, 4f, 80f, 8f), band)
-    // Lower body band
     c.drawRect(RectF(4f, 31f, 80f, 39f), band)
     c.restore()
 
-    // Windows along the upper body
     val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFFBFD4E4.toInt()
@@ -161,10 +180,8 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
         c.drawRoundRect(RectF(wx, 12f, wx + 11f, 25f), 2.5f, 2.5f, glass)
         wx += 14f
     }
-    // Front windshield at the right end
     c.drawRoundRect(RectF(65f, 12f, 76f, 28f), 4f, 4f, glass)
 
-    // Thin operator-color edge line around the body
     val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = bandColor
@@ -172,7 +189,6 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
     }
     c.drawRoundRect(body, radius, radius, edge)
 
-    // Wheels with hubcaps
     val tire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFF263238.toInt()
@@ -185,6 +201,18 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
         c.drawCircle(x, wheelY, wheelR, tire)
         c.drawCircle(x, wheelY, 3.5f, hub)
     }
+}
+
+private fun createBusBitmap(bandColor: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    drawBadge(c, bandColor)
+    val s = 0.95f
+    c.save()
+    c.translate(BADGE_CX - 42f * s, BADGE_CY - 27f * s)
+    c.scale(s, s)
+    drawBusIcon(c, bandColor)
+    c.restore()
     return bmp
 }
 
@@ -193,13 +221,8 @@ private fun flipHorizontally(src: Bitmap): Bitmap {
     return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
 }
 
-// Full-body pictogram
-private fun createPersonBitmap(): Bitmap {
-    val w = 48
-    val h = 72
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bmp)
-
+// Full-body pictogram drawn in a 48x72 coordinate space.
+private fun drawPersonIcon(c: Canvas) {
     val headCx = 24f
     val headCy = 12f
     val headR = 9f
@@ -207,21 +230,7 @@ private fun createPersonBitmap(): Bitmap {
     val torsoR = 7f
 
     val blue = 0xFF1A73E8.toInt()
-    val whiteC = 0xFFFFFFFF.toInt()
 
-    val whiteStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = whiteC
-        strokeWidth = 6f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    val whiteLimb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = whiteC
-        strokeWidth = 11f
-        strokeCap = Paint.Cap.ROUND
-    }
     val blueLimb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = blue
@@ -233,21 +242,24 @@ private fun createPersonBitmap(): Bitmap {
         color = blue
     }
 
-    // White outlines first
-    c.drawLine(18f, 29f, 7f, 45f, whiteLimb)
-    c.drawLine(30f, 29f, 41f, 45f, whiteLimb)
-    c.drawLine(20f, 46f, 18f, 65f, whiteLimb)
-    c.drawLine(28f, 46f, 30f, 65f, whiteLimb)
-    c.drawRoundRect(torso, torsoR, torsoR, whiteStroke)
-    c.drawCircle(headCx, headCy, headR, whiteStroke)
-
-    // Blue fills on top
     c.drawLine(18f, 29f, 7f, 45f, blueLimb)
     c.drawLine(30f, 29f, 41f, 45f, blueLimb)
     c.drawLine(20f, 46f, 18f, 65f, blueLimb)
     c.drawLine(28f, 46f, 30f, 65f, blueLimb)
     c.drawRoundRect(torso, torsoR, torsoR, fill)
     c.drawCircle(headCx, headCy, headR, fill)
+}
+
+private fun createPersonBitmap(): Bitmap {
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    drawBadge(c, 0xFF1A73E8.toInt())
+    val s = 1.05f
+    c.save()
+    c.translate(BADGE_CX - 24f * s, BADGE_CY - 36f * s)
+    c.scale(s, s)
+    drawPersonIcon(c)
+    c.restore()
     return bmp
 }
 
@@ -327,10 +339,11 @@ fun MapTab(
                     Expression.stop(Operator.TOEI.name, toeiExpr),
                     Expression.stop(Operator.TOKYU.name, tokyuExpr)
                 )
+                // Badge ~20dp on screen (see BADGE_ICON_SIZE comment).
                 style.addLayer(
                     SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(iconExpr),
-                        PropertyFactory.iconSize(0.4f),
+                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
                     )
@@ -359,7 +372,7 @@ fun MapTab(
                 style.addLayer(
                     SymbolLayer(ME_DOT_LAYER_ID, ME_DOT_SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(IMG_ME_PERSON),
-                        PropertyFactory.iconSize(0.45f),
+                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
                     )
