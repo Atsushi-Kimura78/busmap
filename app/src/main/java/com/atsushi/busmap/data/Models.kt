@@ -1,0 +1,40 @@
+package com.atsushi.busmap.data
+
+enum class Operator(val odptId: String, val labelJa: String) {
+    TOEI("odpt.Operator:Toei", "都営バス"),
+    TOKYU("odpt.Operator:TokyuBus", "東急バス")
+}
+
+data class BusVehicle(
+    val id: String,
+    val operator: Operator,
+    val note: String,
+    val routeId: String?,
+    val patternId: String?,
+    val fromPoleId: String?,
+    val toPoleId: String?
+)
+
+data class BusStopPole(
+    val id: String,
+    val operator: Operator,
+    val title: String,
+    val kana: String,
+    val lat: Double,
+    val lon: Double,
+    val patternIds: List<String>
+)
+
+data class RoutePattern(
+    val id: String,
+    val operator: Operator,
+    val title: String,
+    val poleIdsInOrder: List<String>
+)
+
+data class ApproachingBus(
+    val vehicle: BusVehicle,
+    val stopsAway: Int,
+    val etaMinutes: Int,
+    val currentStopTitle: String
+)

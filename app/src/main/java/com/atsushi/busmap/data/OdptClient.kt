@@ -1,0 +1,172 @@
+package com.atsushi.busmap.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class OdptClient {
+
+    suspend fun fetchBuses(operator: Operator, consumerKey: String?): List<BusVehicle> {
+        val body = get("odpt:Bus", operator, consumerKey)
+        return withContext(Dispatchers.Default) { parseBuses(body, operator) }
+    }
+
+    suspend fun fetchPoles(operator: Operator, consumerKey: String?): List<BusStopPole> {
+        val body = get("odpt:BusstopPole", operator, consumerKey)
+        return withContext(Dispatchers.Default) { parsePoles(body, operator) }
+    }
+
+    suspend fun fetchPatterns(operator: Operator, consumerKey: String?): List<RoutePattern> {
+        val body = get("odpt:BusroutePattern", operator, consumerKey)
+        return withContext(Dispatchers.Default) { parsePatterns(body, operator) }
+    }
+
+    private suspend fun get(resource: String, operator: Operator, consumerKey: String?): String =
+        withContext(Dispatchers.IO) {
+            val url = buildUrl(resource, operator, consumerKey)
+            val conn = URL(url).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 60_000
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("User-Agent", "busmap/1.0")
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val detail = try {
+                        conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?.take(200).orEmpty()
+                    } catch (e: Exception) {
+                        ""
+                    }
+                    throw IOException("HTTP $code" + if (detail.isNotBlank()) ": $detail" else "")
+                }
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    companion object {
+        private const val TOEI_BASE = "https://api-public.odpt.org/api/v4/"
+        private const val TOKYU_BASE = "https://api.odpt.org/api/v4/"
+
+        internal fun buildUrl(resource: String, operator: Operator, consumerKey: String?): String {
+            val sb = StringBuilder()
+            when (operator) {
+                Operator.TOEI -> sb.append(TOEI_BASE)
+                Operator.TOKYU -> {
+                    if (consumerKey.isNullOrBlank()) {
+                        throw IOException("ODPTコンシューマキーが未設定です")
+                    }
+                    sb.append(TOKYU_BASE)
+                }
+            }
+            sb.append(resource)
+            sb.append("?odpt:operator=").append(enc(operator.odptId))
+            if (operator == Operator.TOKYU) {
+                sb.append("&acl:consumerKey=").append(enc(consumerKey!!.trim()))
+            }
+            return sb.toString()
+        }
+
+        private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+    }
+}
+
+private fun JSONObject.strOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val v = optString(key, "")
+    return v.takeIf { it.isNotEmpty() }
+}
+
+private fun JSONObject.strOrEmpty(key: String): String = strOrNull(key) ?: ""
+
+fun parseBuses(json: String, operator: Operator): List<BusVehicle> {
+    val arr = JSONArray(json)
+    val out = ArrayList<BusVehicle>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.strOrNull("owl:sameAs") ?: continue
+        out.add(
+            BusVehicle(
+                id = id,
+                operator = operator,
+                note = o.strOrEmpty("odpt:note"),
+                routeId = o.strOrNull("odpt:busroute"),
+                patternId = o.strOrNull("odpt:busroutePattern"),
+                fromPoleId = o.strOrNull("odpt:fromBusstopPole"),
+                toPoleId = o.strOrNull("odpt:toBusstopPole")
+            )
+        )
+    }
+    return out
+}
+
+fun parsePoles(json: String, operator: Operator): List<BusStopPole> {
+    val arr = JSONArray(json)
+    val out = ArrayList<BusStopPole>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.strOrNull("owl:sameAs") ?: continue
+        if (!o.has("geo:lat") || !o.has("geo:long") || o.isNull("geo:lat") || o.isNull("geo:long")) continue
+        val lat = o.optDouble("geo:lat", Double.NaN)
+        val lon = o.optDouble("geo:long", Double.NaN)
+        if (lat.isNaN() || lon.isNaN()) continue
+        val patterns = ArrayList<String>()
+        val pa = o.optJSONArray("odpt:busroutePattern")
+        if (pa != null) {
+            for (j in 0 until pa.length()) {
+                if (pa.isNull(j)) continue
+                val p = pa.optString(j, "")
+                if (p.isNotEmpty()) patterns.add(p)
+            }
+        }
+        out.add(
+            BusStopPole(
+                id = id,
+                operator = operator,
+                title = o.strOrEmpty("dc:title"),
+                kana = o.strOrEmpty("odpt:kana"),
+                lat = lat,
+                lon = lon,
+                patternIds = patterns
+            )
+        )
+    }
+    return out
+}
+
+fun parsePatterns(json: String, operator: Operator): List<RoutePattern> {
+    val arr = JSONArray(json)
+    val out = ArrayList<RoutePattern>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val id = o.strOrNull("owl:sameAs") ?: continue
+        val order = o.optJSONArray("odpt:busstopPoleOrder")
+        val entries = ArrayList<Pair<Int, String>>()
+        if (order != null) {
+            for (j in 0 until order.length()) {
+                val e = order.optJSONObject(j) ?: continue
+                val pole = e.strOrNull("odpt:busstopPole") ?: continue
+                val index = e.optInt("odpt:index", j + 1)
+                entries.add(index to pole)
+            }
+        }
+        val poleIds = entries.sortedBy { it.first }.map { it.second }
+        out.add(
+            RoutePattern(
+                id = id,
+                operator = operator,
+                title = o.strOrEmpty("dc:title"),
+                poleIdsInOrder = poleIds
+            )
+        )
+    }
+    return out
+}

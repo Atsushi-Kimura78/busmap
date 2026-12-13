@@ -1,0 +1,94 @@
+package com.atsushi.busmap.data
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class BusRepository(private val client: OdptClient = OdptClient()) {
+
+    private val staticCache = HashMap<Operator, Pair<List<BusStopPole>, List<RoutePattern>>>()
+    private val mutex = Mutex()
+
+    /** Loads poles and patterns. Cached per operator after the first success. */
+    suspend fun loadStatic(
+        operator: Operator,
+        consumerKey: String?
+    ): Pair<List<BusStopPole>, List<RoutePattern>> = mutex.withLock {
+        staticCache[operator]?.let { return@withLock it }
+        val result = coroutineScope {
+            val poles = async { client.fetchPoles(operator, consumerKey) }
+            val patterns = async { client.fetchPatterns(operator, consumerKey) }
+            Pair(poles.await(), patterns.await())
+        }
+        staticCache[operator] = result
+        result
+    }
+
+    suspend fun refreshBuses(operator: Operator, consumerKey: String?): List<BusVehicle> =
+        client.fetchBuses(operator, consumerKey)
+}
+
+private const val MAX_STOPS_AWAY = 30
+private const val MINUTES_PER_STOP = 2
+
+fun computeApproaching(
+    stopPoleId: String,
+    buses: List<BusVehicle>,
+    patternsById: Map<String, RoutePattern>,
+    polesById: Map<String, BusStopPole>
+): List<ApproachingBus> {
+    val result = ArrayList<ApproachingBus>()
+    for (bus in buses) {
+        val patternId = bus.patternId ?: continue
+        val pattern = patternsById[patternId] ?: continue
+        val order = pattern.poleIdsInOrder
+
+        var currentIndex = -1
+        var currentPoleId: String? = null
+        val from = bus.fromPoleId
+        if (from != null) {
+            val idx = order.indexOf(from)
+            if (idx >= 0) {
+                currentIndex = idx
+                currentPoleId = from
+            }
+        }
+        if (currentIndex < 0) {
+            val to = bus.toPoleId
+            if (to != null) {
+                val idx = order.indexOf(to)
+                if (idx >= 0) {
+                    currentIndex = idx
+                    currentPoleId = to
+                }
+            }
+        }
+        if (currentIndex < 0) continue
+
+        var targetIndex = -1
+        for (i in currentIndex until order.size) {
+            if (order[i] == stopPoleId) {
+                targetIndex = i
+                break
+            }
+        }
+        if (targetIndex < 0) continue
+
+        val stopsAway = targetIndex - currentIndex
+        if (stopsAway !in 0..MAX_STOPS_AWAY) continue
+
+        val title = currentPoleId?.let { polesById[it]?.title }
+            ?: bus.note.trim().substringAfterLast(' ', "")
+
+        result.add(
+            ApproachingBus(
+                vehicle = bus,
+                stopsAway = stopsAway,
+                etaMinutes = stopsAway * MINUTES_PER_STOP,
+                currentStopTitle = title
+            )
+        )
+    }
+    return result.sortedBy { it.stopsAway }
+}
