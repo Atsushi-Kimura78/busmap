@@ -4,7 +4,10 @@ import com.atsushi.busmap.data.Operator
 import com.atsushi.busmap.data.parseBuses
 import com.atsushi.busmap.data.parsePatterns
 import com.atsushi.busmap.data.parsePoles
+import com.atsushi.busmap.data.parseRouteShape
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,5 +109,71 @@ class OdptParseTest {
         assertTrue(parseBuses("[]", Operator.TOEI).isEmpty())
         assertTrue(parsePoles("[]", Operator.TOKYU).isEmpty())
         assertTrue(parsePatterns("[]", Operator.TOKYU).isEmpty())
+    }
+
+    @Test
+    fun parseRouteShape_readsPointsLonFirstAndNames() {
+        val json = """
+            [
+              {
+                "dc:title": "江東０１ 潮見駅前行",
+                "odpt:note": "江東０１:潮見駅前→潮見駅前:73805:3",
+                "ug:region": {
+                  "type": "LineString",
+                  "coordinates": [[139.817048, 35.658632], [139.81685, 35.658492]]
+                },
+                "owl:sameAs": "odpt.BusroutePattern:Toei.Koutou01.73805.3",
+                "odpt:busstopPoleOrder": [
+                  {"odpt:note": "豊洲駅前", "odpt:index": 2, "odpt:busstopPole": "odpt.BusstopPole:Toei.ToyosuStation.1025.12"},
+                  {"odpt:note": "潮見駅前", "odpt:index": 1, "odpt:busstopPole": "odpt.BusstopPole:Toei.ShiomiStation.2208.6"}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val shape = parseRouteShape(json, Operator.TOEI)
+
+        assertNotNull(shape)
+        shape!!
+        assertEquals("odpt.BusroutePattern:Toei.Koutou01.73805.3", shape.patternId)
+        assertEquals(Operator.TOEI, shape.operator)
+        assertEquals("江東０１ 潮見駅前行", shape.title)
+        assertEquals("潮見駅前", shape.originName)
+        assertEquals("豊洲駅前", shape.destinationName)
+        assertEquals(2, shape.points.size)
+        assertEquals(35.658632, shape.points[0].lat, 1e-9)
+        assertEquals(139.817048, shape.points[0].lon, 1e-9)
+        assertEquals(35.658492, shape.points[1].lat, 1e-9)
+        assertEquals(139.81685, shape.points[1].lon, 1e-9)
+    }
+
+    @Test
+    fun parseRouteShape_emptyArray_returnsNull() {
+        assertNull(parseRouteShape("[]", Operator.TOEI))
+    }
+
+    @Test
+    fun parseRouteShape_withoutRegion_returnsEmptyPointsButNames() {
+        val json = """
+            [
+              {
+                "dc:title": "テスト行",
+                "owl:sameAs": "odpt.BusroutePattern:TokyuBus.Test.1.1",
+                "odpt:busstopPoleOrder": [
+                  {"odpt:note": "A", "odpt:index": 1, "odpt:busstopPole": "odpt.BusstopPole:TokyuBus.A.1.1"},
+                  {"odpt:note": "B", "odpt:index": 2, "odpt:busstopPole": "odpt.BusstopPole:TokyuBus.B.2.1"}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val shape = parseRouteShape(json, Operator.TOKYU)
+
+        assertNotNull(shape)
+        shape!!
+        assertTrue(shape.points.isEmpty())
+        assertEquals("A", shape.originName)
+        assertEquals("B", shape.destinationName)
+        assertEquals(Operator.TOKYU, shape.operator)
     }
 }

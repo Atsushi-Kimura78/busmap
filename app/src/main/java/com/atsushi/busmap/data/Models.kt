@@ -38,3 +38,14 @@ data class ApproachingBus(
     val etaMinutes: Int,
     val currentStopTitle: String
 )
+
+data class LatLon(val lat: Double, val lon: Double)
+
+data class RouteShape(
+    val patternId: String,
+    val operator: Operator,
+    val title: String,
+    val originName: String?,
+    val destinationName: String?,
+    val points: List<LatLon>
+)

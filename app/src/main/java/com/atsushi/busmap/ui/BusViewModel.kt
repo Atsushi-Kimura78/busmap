@@ -9,6 +9,7 @@ import com.atsushi.busmap.data.BusStopPole
 import com.atsushi.busmap.data.BusVehicle
 import com.atsushi.busmap.data.Operator
 import com.atsushi.busmap.data.RoutePattern
+import com.atsushi.busmap.data.RouteShape
 import com.atsushi.busmap.data.SettingsStore
 import com.atsushi.busmap.data.computeApproaching
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,8 @@ data class BusUiState(
     val selectedStopPoleId: String? = null,
     val approaching: List<ApproachingBus> = emptyList(),
     /** Per-operator bus count regardless of selection; null = not loaded yet. */
-    val busCounts: Map<Operator, Int?> = emptyMap()
+    val busCounts: Map<Operator, Int?> = emptyMap(),
+    val routeShape: RouteShape? = null
 ) {
     /** True when Tokyu is selected but no consumer key is configured. */
     val needsKey: Boolean
@@ -57,6 +59,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private val jobs = HashMap<Operator, Job>()
     private var selectedOps: Set<Operator> = Operator.values().toSet()
     private var selectedStopPoleId: String? = null
+    private var routeShape: RouteShape? = null
+    private var routeToken: Long = 0L
 
     private val _state = MutableStateFlow(BusUiState())
     val state: StateFlow<BusUiState> = _state.asStateFlow()
@@ -77,9 +81,11 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             if (stop != null && data.getValue(operator).poles.containsKey(stop)) {
                 selectedStopPoleId = null
             }
+            clearRouteShape()
             publish()
         } else {
             selectedOps = selectedOps + operator
+            clearRouteShape()
             publish()
             startLoop(operator)
         }
@@ -92,6 +98,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     fun setConsumerKey(key: String?) {
         settings.consumerKey = key
         val isSet = settings.consumerKey != null
+        clearRouteShape()
         if (Operator.TOKYU in selectedOps) {
             if (isSet) {
                 errors.remove(Operator.TOKYU)
@@ -124,6 +131,37 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         publish()
     }
 
+    fun onBusSelected(bus: BusVehicle?) {
+        val token = ++routeToken
+        if (routeShape != null) {
+            routeShape = null
+            publish()
+        }
+        if (bus == null) return
+        val patternId = bus.patternId ?: return
+        val operator = bus.operator
+        val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        if (operator == Operator.TOKYU && key == null) return
+        viewModelScope.launch {
+            try {
+                val shape = repository.routeShape(operator, patternId, key)
+                if (token == routeToken && shape != null) {
+                    routeShape = shape
+                    publish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Card-only fallback: no highlight, no error banner.
+            }
+        }
+    }
+
+    private fun clearRouteShape() {
+        routeToken++
+        routeShape = null
+    }
+
     private fun publish() {
         val sel = Operator.values().filter { it in selectedOps }
         val buses = sel.flatMap { data.getValue(it).buses }
@@ -153,7 +191,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             favoritePoleIds = favorites,
             selectedStopPoleId = stop,
             approaching = approaching,
-            busCounts = counts
+            busCounts = counts,
+            routeShape = routeShape
         )
     }
 
