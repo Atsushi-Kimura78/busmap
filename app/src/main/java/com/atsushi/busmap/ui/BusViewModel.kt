@@ -17,11 +17,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class BusUiState(
-    val operator: Operator = Operator.TOEI,
+    val selectedOperators: Set<Operator> = Operator.values().toSet(),
     val buses: List<BusVehicle> = emptyList(),
     val polesById: Map<String, BusStopPole> = emptyMap(),
     val patternsById: Map<String, RoutePattern> = emptyMap(),
@@ -32,99 +31,128 @@ data class BusUiState(
     val favoritePoleIds: List<String> = emptyList(),
     val selectedStopPoleId: String? = null,
     val approaching: List<ApproachingBus> = emptyList()
-)
+) {
+    /** True when Tokyu is selected but no consumer key is configured. */
+    val needsKey: Boolean
+        get() = Operator.TOKYU in selectedOperators && !consumerKeySet
+}
 
 class BusViewModel(application: Application) : AndroidViewModel(application) {
+
+    private class OpData(
+        var buses: List<BusVehicle> = emptyList(),
+        var poles: Map<String, BusStopPole> = emptyMap(),
+        var patterns: Map<String, RoutePattern> = emptyMap(),
+        var lastUpdated: Long? = null
+    )
 
     private val repository = BusRepository()
     private val settings = SettingsStore(application)
 
-    private val _state = MutableStateFlow(
-        BusUiState(
-            operator = Operator.TOEI,
-            consumerKeySet = settings.consumerKey != null,
-            favoritePoleIds = settings.favoritePoleIds(Operator.TOEI)
-        )
-    )
+    private val data: Map<Operator, OpData> = Operator.values().associateWith { OpData() }
+    private val loading = HashSet<Operator>()
+    private val errors = HashMap<Operator, String>()
+    private val jobs = HashMap<Operator, Job>()
+    private var selectedOps: Set<Operator> = Operator.values().toSet()
+    private var selectedStopPoleId: String? = null
+
+    private val _state = MutableStateFlow(BusUiState())
     val state: StateFlow<BusUiState> = _state.asStateFlow()
 
-    private var loopJob: Job? = null
-
     init {
-        startLoop()
+        publish()
+        selectedOps.forEach { startLoop(it) }
     }
 
-    fun selectOperator(operator: Operator) {
-        if (operator == _state.value.operator) return
-        loopJob?.cancel()
-        _state.update {
-            it.copy(
-                operator = operator,
-                buses = emptyList(),
-                polesById = emptyMap(),
-                patternsById = emptyMap(),
-                loading = false,
-                error = null,
-                lastUpdatedEpochMs = null,
-                consumerKeySet = settings.consumerKey != null,
-                favoritePoleIds = settings.favoritePoleIds(operator),
-                selectedStopPoleId = null,
-                approaching = emptyList()
-            )
+    fun toggleOperator(operator: Operator) {
+        if (operator in selectedOps) {
+            if (selectedOps.size <= 1) return
+            selectedOps = selectedOps - operator
+            jobs.remove(operator)?.cancel()
+            loading.remove(operator)
+            errors.remove(operator)
+            val stop = selectedStopPoleId
+            if (stop != null && data.getValue(operator).poles.containsKey(stop)) {
+                selectedStopPoleId = null
+            }
+            publish()
+        } else {
+            selectedOps = selectedOps + operator
+            publish()
+            startLoop(operator)
         }
-        startLoop()
     }
 
     fun refresh() {
-        startLoop()
+        selectedOps.forEach { startLoop(it) }
     }
 
     fun setConsumerKey(key: String?) {
         settings.consumerKey = key
         val isSet = settings.consumerKey != null
-        _state.update { it.copy(consumerKeySet = isSet, error = null) }
-        if (_state.value.operator == Operator.TOKYU) {
-            if (!isSet) {
-                loopJob?.cancel()
-                _state.update {
-                    it.copy(
-                        buses = emptyList(),
-                        loading = false,
-                        approaching = emptyList(),
-                        lastUpdatedEpochMs = null
-                    )
-                }
+        if (Operator.TOKYU in selectedOps) {
+            if (isSet) {
+                errors.remove(Operator.TOKYU)
+                publish()
+                startLoop(Operator.TOKYU)
+                return
             } else {
-                startLoop()
+                jobs.remove(Operator.TOKYU)?.cancel()
+                loading.remove(Operator.TOKYU)
+                errors.remove(Operator.TOKYU)
+                val d = data.getValue(Operator.TOKYU)
+                d.buses = emptyList()
+                d.lastUpdated = null
             }
         }
+        publish()
     }
 
     fun toggleFavorite(poleId: String) {
-        val operator = _state.value.operator
+        val operator = data.values.firstNotNullOfOrNull { it.poles[poleId]?.operator }
+            ?: Operator.values().firstOrNull { poleId in settings.favoritePoleIds(it) }
+            ?: return
         val isFavorite = poleId in settings.favoritePoleIds(operator)
         settings.setFavorite(operator, poleId, !isFavorite)
-        _state.update { it.copy(favoritePoleIds = settings.favoritePoleIds(operator)) }
+        publish()
     }
 
     fun selectStop(poleId: String?) {
-        _state.update { current ->
-            current.copy(
-                selectedStopPoleId = poleId,
-                approaching = approachingFor(poleId, current)
-            )
+        selectedStopPoleId = poleId
+        publish()
+    }
+
+    private fun publish() {
+        val sel = Operator.values().filter { it in selectedOps }
+        val buses = sel.flatMap { data.getValue(it).buses }
+        val poles = HashMap<String, BusStopPole>()
+        val patterns = HashMap<String, RoutePattern>()
+        sel.forEach {
+            poles.putAll(data.getValue(it).poles)
+            patterns.putAll(data.getValue(it).patterns)
         }
+        val favorites = sel.flatMap { settings.favoritePoleIds(it) }.distinct()
+        val stop = selectedStopPoleId?.takeIf { poles.containsKey(it) }
+        if (stop == null) selectedStopPoleId = null
+        val approaching = if (stop == null) emptyList() else computeApproaching(stop, buses, patterns, poles)
+        _state.value = BusUiState(
+            selectedOperators = selectedOps,
+            buses = buses,
+            polesById = poles,
+            patternsById = patterns,
+            loading = sel.any { it in loading },
+            error = sel.firstNotNullOfOrNull { errors[it] },
+            lastUpdatedEpochMs = sel.mapNotNull { data.getValue(it).lastUpdated }.maxOrNull(),
+            consumerKeySet = settings.consumerKey != null,
+            favoritePoleIds = favorites,
+            selectedStopPoleId = stop,
+            approaching = approaching
+        )
     }
 
-    private fun approachingFor(poleId: String?, s: BusUiState): List<ApproachingBus> {
-        if (poleId == null) return emptyList()
-        return computeApproaching(poleId, s.buses, s.patternsById, s.polesById)
-    }
-
-    private fun startLoop() {
-        loopJob?.cancel()
-        val operator = _state.value.operator
-        loopJob = viewModelScope.launch {
+    private fun startLoop(operator: Operator) {
+        jobs[operator]?.cancel()
+        jobs[operator] = viewModelScope.launch {
             while (true) {
                 val proceed = loadOnce(operator)
                 if (!proceed) return@launch
@@ -136,71 +164,53 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     /** Returns false if the loop should stop (e.g. API key required but missing). */
     private suspend fun loadOnce(operator: Operator): Boolean {
         val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        val d = data.getValue(operator)
         if (operator == Operator.TOKYU && key == null) {
-            _state.update {
-                if (it.operator != operator) it else it.copy(
-                    buses = emptyList(),
-                    loading = false,
-                    error = null,
-                    consumerKeySet = false,
-                    approaching = emptyList(),
-                    lastUpdatedEpochMs = null
-                )
-            }
+            d.buses = emptyList()
+            d.lastUpdated = null
+            loading.remove(operator)
+            errors.remove(operator)
+            publish()
             return false
         }
 
-        _state.update { if (it.operator != operator) it else it.copy(loading = true, error = null) }
+        loading.add(operator)
+        errors.remove(operator)
+        publish()
 
-        if (_state.value.polesById.isEmpty()) {
+        if (d.poles.isEmpty()) {
             try {
                 val (poles, patterns) = repository.loadStatic(operator, key)
-                val polesMap = poles.associateBy { it.id }
-                val patternsMap = patterns.associateBy { it.id }
-                _state.update {
-                    if (it.operator != operator) it else it.copy(
-                        polesById = polesMap,
-                        patternsById = patternsMap
-                    )
-                }
+                if (operator !in selectedOps) return false
+                d.poles = poles.associateBy { it.id }
+                d.patterns = patterns.associateBy { it.id }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update {
-                    if (it.operator != operator) it else it.copy(
-                        loading = false,
-                        error = "バス停・路線データの取得に失敗しました。通信状況を確認して再試行してください。"
-                    )
-                }
+                if (operator !in selectedOps) return false
+                loading.remove(operator)
+                errors[operator] =
+                    "${operator.labelJa}: バス停・路線データの取得に失敗しました。通信状況を確認して再試行してください。"
+                publish()
                 return true
             }
         }
 
         try {
             val buses = repository.refreshBuses(operator, key)
-            _state.update { current ->
-                if (current.operator != operator) {
-                    current
-                } else {
-                    val updated = current.copy(
-                        buses = buses,
-                        loading = false,
-                        error = null,
-                        lastUpdatedEpochMs = System.currentTimeMillis()
-                    )
-                    updated.copy(approaching = approachingFor(updated.selectedStopPoleId, updated))
-                }
-            }
+            if (operator !in selectedOps) return false
+            d.buses = buses
+            d.lastUpdated = System.currentTimeMillis()
+            errors.remove(operator)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update {
-                if (it.operator != operator) it else it.copy(
-                    loading = false,
-                    error = "バスの位置情報を取得できませんでした。通信状況やAPIキーを確認してください。"
-                )
-            }
+            if (operator !in selectedOps) return false
+            errors[operator] =
+                "${operator.labelJa}: バスの位置情報を取得できませんでした。通信状況やAPIキーを確認してください。"
         }
+        loading.remove(operator)
+        publish()
         return true
     }
 
@@ -208,3 +218,4 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         const val REFRESH_INTERVAL_MS = 30_000L
     }
 }
+

@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atsushi.busmap.data.BusStopPole
-import com.atsushi.busmap.data.Operator
 
 private const val MAX_RESULTS = 100
 
@@ -50,7 +49,7 @@ fun StopsTab(
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val needsKey = state.operator == Operator.TOKYU && !state.consumerKeySet
+    val needsKey = state.needsKey
 
     val searchResult = remember(state.polesById, query) {
         val q = query.trim()
@@ -215,6 +214,7 @@ private fun StopRow(
             val sub = if (destination != null) "${pole.kana}  ・  $destination" else pole.kana
             Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
+        leadingContent = { OperatorDot(pole.operator) },
         trailingContent = { StarButton(isFavorite, onToggleFavorite) },
         colors = ListItemDefaults.colors(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
@@ -248,6 +248,15 @@ private fun SelectedStopCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OperatorDot(pole.operator, 8.dp)
+                        Text(
+                            pole.operator.labelJa,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
                 }
                 StarButton(isFavorite, onToggleFavorite)
                 IconButton(onClick = onClose) {
@@ -278,11 +287,15 @@ private fun SelectedStopCard(
                                 "あと${item.stopsAway}停・約${item.etaMinutes}分",
                                 style = MaterialTheme.typography.titleSmall
                             )
-                            Text(
-                                item.vehicle.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OperatorDot(item.vehicle.operator, 8.dp)
+                                Text(
+                                    "${item.vehicle.operator.labelJa}  ${item.vehicle.note}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
                             Text(
                                 "現在: ${item.currentStopTitle}",
                                 style = MaterialTheme.typography.bodySmall,

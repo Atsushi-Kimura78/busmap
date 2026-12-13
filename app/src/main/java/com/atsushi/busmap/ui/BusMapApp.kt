@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
@@ -21,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,9 +33,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,12 +47,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atsushi.busmap.data.Operator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal fun Operator.uiColor(): Color = when (this) {
+    Operator.TOEI -> Color(0xFF1A7F37)
+    Operator.TOKYU -> Color(0xFFD32F2F)
+}
+
+@Composable
+internal fun OperatorDot(operator: Operator, size: Dp = 10.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .background(operator.uiColor(), CircleShape)
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,20 +91,19 @@ fun BusMapApp(viewModel: BusViewModel) {
                         }
                     }
                 )
-                SingleChoiceSegmentedButtonRow(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val ops = Operator.values()
-                    ops.forEachIndexed { index, op ->
-                        SegmentedButton(
-                            selected = state.operator == op,
-                            onClick = { viewModel.selectOperator(op) },
-                            shape = SegmentedButtonDefaults.itemShape(index, ops.size)
-                        ) {
-                            Text(op.labelJa)
-                        }
+                    Operator.values().forEach { op ->
+                        FilterChip(
+                            selected = op in state.selectedOperators,
+                            onClick = { viewModel.toggleOperator(op) },
+                            label = { Text(op.labelJa) },
+                            leadingIcon = { OperatorDot(op) }
+                        )
                     }
                 }
             }
@@ -164,13 +179,12 @@ fun BusMapApp(viewModel: BusViewModel) {
 
 @Composable
 private fun StatusArea(state: BusUiState, onRetry: () -> Unit) {
-    val needsKey = state.operator == Operator.TOKYU && !state.consumerKeySet
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (state.loading && !needsKey) {
+        if (state.loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
         val error = state.error
-        if (error != null && !needsKey) {
+        if (error != null) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -192,7 +206,7 @@ private fun StatusArea(state: BusUiState, onRetry: () -> Unit) {
             }
         }
         val updated = state.lastUpdatedEpochMs
-        if (updated != null && !needsKey) {
+        if (updated != null) {
             val label = remember(updated) {
                 SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(updated))
             }
@@ -289,3 +303,4 @@ private fun SettingsDialog(
         }
     )
 }
+
