@@ -16,7 +16,12 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +31,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +54,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
@@ -55,6 +67,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -85,8 +98,10 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
@@ -127,6 +142,11 @@ private const val BADGE_CX = 72f
 private const val BADGE_CY = 70f
 private const val BADGE_R = 65f
 private const val BADGE_RING = 12f
+
+// ズームバー用: 表示するズーム範囲
+private const val ZOOM_BAR_MIN = 9.0
+private const val ZOOM_BAR_MAX = 17.0
+private const val ZOOM_BAR_SEGMENTS = 5
 
 private fun busKey(bus: BusVehicle): String = bus.operator.name + "|" + bus.id
 
@@ -334,6 +354,9 @@ fun MapTab(
     var selectedIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var permissionGranted by remember { mutableStateOf(hasLocationPermission(context)) }
     var myLocation by remember { mutableStateOf<Location?>(null) }
+    // 現在のカメラ状態（コンパス／ズームバー用）
+    var cameraBearing by remember { mutableStateOf(0.0) }
+    var cameraZoom by remember { mutableStateOf(11.0) }
 
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -355,10 +378,18 @@ fun MapTab(
 
         mapView.getMapAsync { m ->
             map = m
+            // 組み込みコンパスは独自コンパスに置き換えるため無効化
+            m.uiSettings.isCompassEnabled = false
             m.cameraPosition = CameraPosition.Builder()
                 .target(LatLng(35.69, 139.73))
                 .zoom(11.0)
                 .build()
+            // カメラ移動に追従して bearing / zoom を State に反映
+            m.addOnCameraMoveListener {
+                val pos = m.cameraPosition
+                cameraBearing = pos.bearing
+                cameraZoom = pos.zoom
+            }
             m.setStyle(STYLE_URL) { style ->
                 // Route highlight (below the bus layer)
                 style.addSource(
@@ -690,8 +721,21 @@ fun MapTab(
                     onClose = { selectedIds = emptyList() }
                 )
             }
-            FloatingActionButton(
-                onClick = {
+            // 地図コントロール（右寄せ。カードの下に自然に配置される）
+            MapControlCluster(
+                bearing = cameraBearing,
+                zoom = cameraZoom,
+                onCompassClick = {
+                    map?.let { m ->
+                        val cur = m.cameraPosition
+                        m.animateCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                CameraPosition.Builder(cur).bearing(0.0).build()
+                            )
+                        )
+                    }
+                },
+                onMyLocationClick = {
                     if (hasLocationPermission(context)) {
                         permissionGranted = true
                         moveToMyLocation()
@@ -704,15 +748,152 @@ fun MapTab(
                         )
                     }
                 },
-                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                // コンパス（右上）と重ならないよう少し下げる
+                onZoomIn = { map?.animateCamera(CameraUpdateFactory.zoomIn()) },
+                onZoomOut = { map?.animateCamera(CameraUpdateFactory.zoomOut()) },
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
+// コンパス + すりガラス風カプセル（現在地 / ＋ / ズームバー / −）
+@Composable
+private fun MapControlCluster(
+    bearing: Double,
+    zoom: Double,
+    onCompassClick: () -> Unit,
+    onMyLocationClick: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // 北向き(|bearing| < 0.5°)のときはコンパスをフェードアウト
+    val compassVisible = abs(bearing) >= 0.5
+    val compassAlpha by animateFloatAsState(
+        targetValue = if (compassVisible) 1f else 0f,
+        label = "compassAlpha"
+    )
+    val surface = MaterialTheme.colorScheme.surface
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val capsuleShape = RoundedCornerShape(22.dp)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // コンパス（非表示でもスペースは確保する）
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .alpha(compassAlpha)
+                .shadow(3.dp, CircleShape)
+                .background(Color.White.copy(alpha = 0.92f), CircleShape)
+                .then(
+                    if (compassVisible) Modifier.clickable(onClick = onCompassClick) else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            ComposeCanvas(
                 modifier = Modifier
-                    .align(Alignment.End)
-                    .padding(top = 16.dp)
+                    .size(42.dp)
+                    .rotate(-bearing.toFloat())
             ) {
-                Icon(Icons.Default.LocationOn, contentDescription = "現在地")
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val h = 14.dp.toPx()
+                val w = 5.dp.toPx()
+                val north = ComposePath().apply {
+                    moveTo(cx, cy - h)
+                    lineTo(cx - w, cy)
+                    lineTo(cx + w, cy)
+                    close()
+                }
+                val south = ComposePath().apply {
+                    moveTo(cx - w, cy)
+                    lineTo(cx + w, cy)
+                    lineTo(cx, cy + h)
+                    close()
+                }
+                drawPath(south, Color(0xFF9E9E9E))
+                drawPath(north, Color(0xFFD32F2F))
+            }
+        }
+
+        // すりガラス風カプセル
+        Column(
+            modifier = Modifier
+                .width(52.dp)
+                .shadow(6.dp, capsuleShape)
+                .background(surface.copy(alpha = 0.86f), capsuleShape)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    capsuleShape
+                )
+                .padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 現在地ボタン
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(Color(0xFF14532D), CircleShape)
+                    .clickable(onClick = onMyLocationClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.LocationOn,
+                    contentDescription = "現在地",
+                    tint = Color(0xFFDFF5E3),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .height(1.dp)
+                    .background(onSurface.copy(alpha = 0.12f))
+            )
+            // ＋
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clickable(onClick = onZoomIn),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+", fontSize = 23.sp, color = onSurface)
+            }
+            // ズームバー（下から上へ埋まるレベルメーター）
+            val filled = (((zoom - ZOOM_BAR_MIN) / (ZOOM_BAR_MAX - ZOOM_BAR_MIN)) * ZOOM_BAR_SEGMENTS)
+                .roundToInt()
+                .coerceIn(0, ZOOM_BAR_SEGMENTS)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (i in 0 until ZOOM_BAR_SEGMENTS) {
+                    val on = (ZOOM_BAR_SEGMENTS - 1 - i) < filled
+                    Box(
+                        modifier = Modifier
+                            .width(15.dp)
+                            .height(3.dp)
+                            .background(
+                                if (on) Color(0xFF00A040) else onSurface.copy(alpha = 0.18f),
+                                RoundedCornerShape(2.dp)
+                            )
+                    )
+                }
+            }
+            // −
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clickable(onClick = onZoomOut),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("−", fontSize = 23.sp, color = onSurface)
             }
         }
     }
