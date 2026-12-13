@@ -34,7 +34,9 @@ data class BusUiState(
     val approaching: List<ApproachingBus> = emptyList(),
     /** Per-operator bus count regardless of selection; null = not loaded yet. */
     val busCounts: Map<Operator, Int?> = emptyMap(),
-    val routeShape: RouteShape? = null
+    val routeShape: RouteShape? = null,
+    val mapFocusPoleId: String? = null,
+    val mapFocusSeq: Int = 0
 ) {
     /** True when Tokyu is selected but no consumer key is configured. */
     val needsKey: Boolean
@@ -61,6 +63,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private var selectedStopPoleId: String? = null
     private var routeShape: RouteShape? = null
     private var routeToken: Long = 0L
+    private var mapFocusPoleId: String? = null
+    private var mapFocusSeq: Int = 0
 
     private val _state = MutableStateFlow(BusUiState())
     val state: StateFlow<BusUiState> = _state.asStateFlow()
@@ -131,6 +135,19 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         publish()
     }
 
+    fun showStopOnMap(poleId: String) {
+        selectedStopPoleId = poleId
+        mapFocusPoleId = poleId
+        mapFocusSeq++
+        publish()
+    }
+
+    fun consumeMapFocus() {
+        if (mapFocusPoleId == null) return
+        mapFocusPoleId = null
+        publish()
+    }
+
     fun onBusSelected(bus: BusVehicle?) {
         val token = ++routeToken
         if (routeShape != null) {
@@ -174,6 +191,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         val favorites = sel.flatMap { settings.favoritePoleIds(it) }.distinct()
         val stop = selectedStopPoleId?.takeIf { poles.containsKey(it) }
         if (stop == null) selectedStopPoleId = null
+        val focus = mapFocusPoleId?.takeIf { poles.containsKey(it) }
+        if (focus == null) mapFocusPoleId = null
         val approaching = if (stop == null) emptyList() else computeApproaching(stop, buses, patterns, poles)
         val counts: Map<Operator, Int?> = Operator.values().associateWith { op ->
             val d = data.getValue(op)
@@ -192,7 +211,9 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             selectedStopPoleId = stop,
             approaching = approaching,
             busCounts = counts,
-            routeShape = routeShape
+            routeShape = routeShape,
+            mapFocusPoleId = focus,
+            mapFocusSeq = mapFocusSeq
         )
     }
 

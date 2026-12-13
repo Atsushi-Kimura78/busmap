@@ -44,6 +44,7 @@ private const val MAX_RESULTS = 100
 fun StopsTab(
     state: BusUiState,
     onSelectStop: (String?) -> Unit,
+    onShowOnMap: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -125,7 +126,7 @@ fun StopsTab(
                     state = state,
                     isFavorite = true,
                     selected = pole.id == state.selectedStopPoleId,
-                    onClick = { onSelectStop(pole.id) },
+                    onClick = { onShowOnMap(pole.id) },
                     onToggleFavorite = { onToggleFavorite(pole.id) }
                 )
             }
@@ -155,7 +156,7 @@ fun StopsTab(
                     state = state,
                     isFavorite = state.favoritePoleIds.contains(pole.id),
                     selected = pole.id == state.selectedStopPoleId,
-                    onClick = { onSelectStop(pole.id) },
+                    onClick = { onShowOnMap(pole.id) },
                     onToggleFavorite = { onToggleFavorite(pole.id) }
                 )
             }
@@ -224,17 +225,16 @@ private fun StopRow(
 }
 
 @Composable
-private fun SelectedStopCard(
+internal fun SelectedStopCard(
     pole: BusStopPole,
     state: BusUiState,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
