@@ -4,11 +4,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 
 class BusRepository(private val client: OdptClient = OdptClient()) {
 
     private val staticCache = HashMap<Operator, Pair<List<BusStopPole>, List<RoutePattern>>>()
     private val mutex = Mutex()
+    private val shapeCache = ConcurrentHashMap<String, RouteShape>()
 
     /** Loads poles and patterns. Cached per operator after the first success. */
     suspend fun loadStatic(
@@ -27,6 +29,18 @@ class BusRepository(private val client: OdptClient = OdptClient()) {
 
     suspend fun refreshBuses(operator: Operator, consumerKey: String?): List<BusVehicle> =
         client.fetchBuses(operator, consumerKey)
+
+    /** Route geometry for a pattern. Cached per patternId after a non-null success. */
+    suspend fun routeShape(
+        operator: Operator,
+        patternId: String,
+        consumerKey: String?
+    ): RouteShape? {
+        shapeCache[patternId]?.let { return it }
+        val shape = client.fetchRouteShape(operator, patternId, consumerKey)
+        if (shape != null) shapeCache[patternId] = shape
+        return shape
+    }
 }
 
 private const val MAX_STOPS_AWAY = 30

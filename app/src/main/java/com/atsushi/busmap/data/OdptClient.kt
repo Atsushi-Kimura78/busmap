@@ -26,9 +26,23 @@ class OdptClient {
         return withContext(Dispatchers.Default) { parsePatterns(body, operator) }
     }
 
-    private suspend fun get(resource: String, operator: Operator, consumerKey: String?): String =
+    suspend fun fetchRouteShape(
+        operator: Operator,
+        patternId: String,
+        consumerKey: String?
+    ): RouteShape? {
+        val body = get("odpt:BusroutePattern", operator, consumerKey, sameAs = patternId)
+        return withContext(Dispatchers.Default) { parseRouteShape(body, operator) }
+    }
+
+    private suspend fun get(
+        resource: String,
+        operator: Operator,
+        consumerKey: String?,
+        sameAs: String? = null
+    ): String =
         withContext(Dispatchers.IO) {
-            val url = buildUrl(resource, operator, consumerKey)
+            val url = buildUrl(resource, operator, consumerKey, sameAs)
             val conn = URL(url).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = "GET"
@@ -56,7 +70,12 @@ class OdptClient {
         private const val TOEI_BASE = "https://api-public.odpt.org/api/v4/"
         private const val TOKYU_BASE = "https://api.odpt.org/api/v4/"
 
-        internal fun buildUrl(resource: String, operator: Operator, consumerKey: String?): String {
+        internal fun buildUrl(
+            resource: String,
+            operator: Operator,
+            consumerKey: String?,
+            sameAs: String? = null
+        ): String {
             val sb = StringBuilder()
             when (operator) {
                 Operator.TOEI -> sb.append(TOEI_BASE)
@@ -68,7 +87,11 @@ class OdptClient {
                 }
             }
             sb.append(resource)
-            sb.append("?odpt:operator=").append(enc(operator.odptId))
+            if (sameAs != null) {
+                sb.append("?owl:sameAs=").append(enc(sameAs))
+            } else {
+                sb.append("?odpt:operator=").append(enc(operator.odptId))
+            }
             if (operator == Operator.TOKYU) {
                 sb.append("&acl:consumerKey=").append(enc(consumerKey!!.trim()))
             }
@@ -169,4 +192,44 @@ fun parsePatterns(json: String, operator: Operator): List<RoutePattern> {
         )
     }
     return out
+}
+
+fun parseRouteShape(json: String, operator: Operator): RouteShape? {
+    val arr = JSONArray(json)
+    if (arr.length() == 0) return null
+    val o = arr.optJSONObject(0) ?: return null
+    val patternId = o.strOrNull("owl:sameAs") ?: return null
+
+    val points = ArrayList<LatLon>()
+    val coords = o.optJSONObject("ug:region")?.optJSONArray("coordinates")
+    if (coords != null) {
+        for (i in 0 until coords.length()) {
+            val c = coords.optJSONArray(i) ?: continue
+            if (c.length() < 2) continue
+            val lon = c.optDouble(0, Double.NaN)
+            val lat = c.optDouble(1, Double.NaN)
+            if (lon.isNaN() || lat.isNaN()) continue
+            points.add(LatLon(lat = lat, lon = lon))
+        }
+    }
+
+    val order = o.optJSONArray("odpt:busstopPoleOrder")
+    val entries = ArrayList<Pair<Int, String?>>()
+    if (order != null) {
+        for (j in 0 until order.length()) {
+            val e = order.optJSONObject(j) ?: continue
+            val index = e.optInt("odpt:index", j + 1)
+            entries.add(index to e.strOrNull("odpt:note"))
+        }
+    }
+    val sorted = entries.sortedBy { it.first }
+
+    return RouteShape(
+        patternId = patternId,
+        operator = operator,
+        title = o.strOrEmpty("dc:title"),
+        originName = sorted.firstOrNull()?.second,
+        destinationName = sorted.lastOrNull()?.second,
+        points = points
+    )
 }

@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.location.Location
 import android.os.Looper
 import android.widget.Toast
@@ -46,8 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -70,11 +76,13 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import kotlin.math.atan2
@@ -87,12 +95,22 @@ private const val LAYER_ID = "buses-layer"
 private const val PROP_ID = "id"
 private const val PROP_OPERATOR = "operator"
 private const val PROP_FACING = "facing"
+private const val PROP_KIND = "kind"
 
 private const val IMG_BUS_TOEI_R = "bus-toei-r"
 private const val IMG_BUS_TOEI_L = "bus-toei-l"
 private const val IMG_BUS_TOKYU_R = "bus-tokyu-r"
 private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
 private const val IMG_ME_PERSON = "my-location-person"
+private const val IMG_ROUTE_START = "route-start"
+private const val IMG_ROUTE_END = "route-end"
+
+private const val ROUTE_LINE_SOURCE_ID = "route-line"
+private const val ROUTE_PINS_SOURCE_ID = "route-pins"
+private const val ROUTE_CASING_LAYER_ID = "route-line-casing"
+private const val ROUTE_LINE_LAYER_ID = "route-line-layer"
+private const val ROUTE_PINS_LAYER_ID = "route-pins-layer"
+private const val ROUTE_PIN_ICON_SIZE = 0.62f
 
 private const val ME_DOT_SOURCE_ID = "my-location-dot"
 private const val ME_ACC_SOURCE_ID = "my-location-accuracy"
@@ -221,6 +239,34 @@ private fun flipHorizontally(src: Bitmap): Bitmap {
     return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
 }
 
+// Circular pin with white ring and a white bold label (始 / 終).
+private fun createRoutePinBitmap(fillColor: Int, label: String): Bitmap {
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = BADGE_CANVAS / 2f
+    val cy = BADGE_CANVAS / 2f
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    c.drawCircle(cx, cy, 66f, ringPaint)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = fillColor
+    }
+    c.drawCircle(cx, cy, 54f, fill)
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        textSize = 68f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    val fm = text.fontMetrics
+    val baseline = cy - (fm.ascent + fm.descent) / 2f
+    c.drawText(label, cx, baseline, text)
+    return bmp
+}
+
 // Full-body pictogram drawn in a 48x72 coordinate space.
 private fun drawPersonIcon(c: Canvas) {
     val headCx = 24f
@@ -277,6 +323,7 @@ private fun computeBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Doubl
 fun MapTab(
     state: BusUiState,
     onOpenSettings: () -> Unit,
+    onBusSelected: (BusVehicle?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -313,6 +360,52 @@ fun MapTab(
                 .zoom(11.0)
                 .build()
             m.setStyle(STYLE_URL) { style ->
+                // Route highlight (below the bus layer)
+                style.addSource(
+                    GeoJsonSource(ROUTE_LINE_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addSource(
+                    GeoJsonSource(ROUTE_PINS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addImage(IMG_ROUTE_START, createRoutePinBitmap(0xFF2E9E4F.toInt(), "始"))
+                style.addImage(IMG_ROUTE_END, createRoutePinBitmap(0xFFD32F2F.toInt(), "終"))
+                style.addLayer(
+                    LineLayer(ROUTE_CASING_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
+                        PropertyFactory.lineColor(0xFFFFFFFF.toInt()),
+                        PropertyFactory.lineWidth(10f),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                )
+                val routeColorExpr = Expression.match(
+                    Expression.get(PROP_OPERATOR),
+                    Expression.color(0xFF00A040.toInt()),
+                    Expression.stop(Operator.TOEI.name, Expression.color(0xFF00A040.toInt())),
+                    Expression.stop(Operator.TOKYU.name, Expression.color(0xFFD32F2F.toInt()))
+                )
+                style.addLayer(
+                    LineLayer(ROUTE_LINE_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
+                        PropertyFactory.lineColor(routeColorExpr),
+                        PropertyFactory.lineWidth(6f),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                )
+                val pinIconExpr = Expression.match(
+                    Expression.get(PROP_KIND),
+                    Expression.literal(IMG_ROUTE_START),
+                    Expression.stop("start", Expression.literal(IMG_ROUTE_START)),
+                    Expression.stop("end", Expression.literal(IMG_ROUTE_END))
+                )
+                style.addLayer(
+                    SymbolLayer(ROUTE_PINS_LAYER_ID, ROUTE_PINS_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(pinIconExpr),
+                        PropertyFactory.iconSize(ROUTE_PIN_ICON_SIZE),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    )
+                )
+
                 style.addSource(
                     GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
                 )
@@ -482,6 +575,30 @@ fun MapTab(
         source.setGeoJson(buildFeatures(state.buses, state.polesById))
     }
 
+    LaunchedEffect(styleReady, map, state.routeShape) {
+        if (!styleReady) return@LaunchedEffect
+        val style = map?.style ?: return@LaunchedEffect
+        val lineSource = style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SOURCE_ID) ?: return@LaunchedEffect
+        val pinsSource = style.getSourceAs<GeoJsonSource>(ROUTE_PINS_SOURCE_ID) ?: return@LaunchedEffect
+        val shape = state.routeShape
+        if (shape == null || shape.points.size < 2) {
+            val empty = FeatureCollection.fromFeatures(emptyList<Feature>())
+            lineSource.setGeoJson(empty)
+            pinsSource.setGeoJson(empty)
+            return@LaunchedEffect
+        }
+        val pts = shape.points.map { Point.fromLngLat(it.lon, it.lat) }
+        val lineFeature = Feature.fromGeometry(LineString.fromLngLats(pts))
+        lineFeature.addStringProperty(PROP_OPERATOR, shape.operator.name)
+        lineSource.setGeoJson(FeatureCollection.fromFeatures(listOf(lineFeature)))
+
+        val startFeature = Feature.fromGeometry(pts.first())
+        startFeature.addStringProperty(PROP_KIND, "start")
+        val endFeature = Feature.fromGeometry(pts.last())
+        endFeature.addStringProperty(PROP_KIND, "end")
+        pinsSource.setGeoJson(FeatureCollection.fromFeatures(listOf(startFeature, endFeature)))
+    }
+
     LaunchedEffect(styleReady, map, myLocation, permissionGranted) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
@@ -527,6 +644,11 @@ fun MapTab(
     val selectedBus: BusVehicle? = selectedIds.firstOrNull()?.let { key ->
         state.buses.firstOrNull { busKey(it) == key }
     }
+
+    LaunchedEffect(selectedBus?.operator, selectedBus?.id) {
+        onBusSelected(selectedBus)
+    }
+
     val needsKey = state.needsKey
     val showCount = state.selectedOperators.any { it != Operator.TOKYU || state.consumerKeySet }
 
@@ -610,48 +732,104 @@ private fun SelectedBusCard(
     onClose: () -> Unit
 ) {
     val stopTitle = currentStopTitle(bus, state.polesById)
-    val patternTitle = bus.patternId?.let { state.patternsById[it]?.title }
+    val shape = state.routeShape?.takeIf { bus.patternId != null && it.patternId == bus.patternId }
+    val tokens = bus.note.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val badgeText = tokens.firstOrNull()
+    val destinationText: String? =
+        shape?.destinationName?.takeIf { it.isNotBlank() }?.let { "${it}行き" }
+            ?: tokens.getOrNull(1)?.takeIf { "→" !in it }
+    val arrowToken = tokens.firstOrNull { "→" in it }
+    val noteOrigin = arrowToken?.substringBefore("→")?.takeIf { it.isNotBlank() }
+    val noteDest = arrowToken?.substringAfter("→")?.takeIf { it.isNotBlank() }
+    val originName: String?
+    val destName: String?
+    if (shape?.originName != null && shape.destinationName != null) {
+        originName = shape.originName
+        destName = shape.destinationName
+    } else if (noteOrigin != null && noteDest != null) {
+        originName = noteOrigin
+        destName = noteDest
+    } else {
+        originName = null
+        destName = null
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.Top
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OperatorDot(bus.operator)
-                    Text(
-                        bus.operator.labelJa,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(start = 6.dp)
-                    )
-                }
-                Text(bus.note, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OperatorDot(bus.operator)
                 Text(
-                    "現在の停留所: $stopTitle",
-                    style = MaterialTheme.typography.bodyMedium
+                    bus.operator.labelJa,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 6.dp)
                 )
-                if (patternTitle != null) {
-                    Text(
-                        patternTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (badgeText != null) {
+                    Surface(
+                        color = bus.operator.uiColor(),
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            badgeText,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        )
+                    }
                 }
-                if (othersCount > 0) {
+                if (destinationText != null) {
                     Text(
-                        "この付近に他に${othersCount}台",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        destinationText,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (badgeText != null) 10.dp else 0.dp)
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, contentDescription = "閉じる")
                 }
             }
-            IconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = "閉じる")
+            if (originName != null && destName != null) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Color(0xFF2E9E4F), fontWeight = FontWeight.Bold)) {
+                            append("始")
+                        }
+                        append(" $originName → ")
+                        withStyle(SpanStyle(color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)) {
+                            append("終")
+                        }
+                        append(" $destName")
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+            }
+            Text(
+                "現在地付近：$stopTitle",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(end = 12.dp)
+            )
+            if (othersCount > 0) {
+                Text(
+                    "この付近に他に${othersCount}台",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
             }
         }
     }

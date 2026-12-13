@@ -291,6 +291,7 @@ fun BusMapApp(viewModel: BusViewModel) {
                     MapTab(
                         state = state,
                         onOpenSettings = { showSettings = true },
+                        onBusSelected = { viewModel.onBusSelected(it) },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
