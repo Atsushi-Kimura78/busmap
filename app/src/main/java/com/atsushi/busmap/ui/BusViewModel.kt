@@ -30,7 +30,9 @@ data class BusUiState(
     val consumerKeySet: Boolean = false,
     val favoritePoleIds: List<String> = emptyList(),
     val selectedStopPoleId: String? = null,
-    val approaching: List<ApproachingBus> = emptyList()
+    val approaching: List<ApproachingBus> = emptyList(),
+    /** Per-operator bus count regardless of selection; null = not loaded yet. */
+    val busCounts: Map<Operator, Int?> = emptyMap()
 ) {
     /** True when Tokyu is selected but no consumer key is configured. */
     val needsKey: Boolean
@@ -135,6 +137,10 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         val stop = selectedStopPoleId?.takeIf { poles.containsKey(it) }
         if (stop == null) selectedStopPoleId = null
         val approaching = if (stop == null) emptyList() else computeApproaching(stop, buses, patterns, poles)
+        val counts: Map<Operator, Int?> = Operator.values().associateWith { op ->
+            val d = data.getValue(op)
+            if (d.lastUpdated != null) d.buses.size else null
+        }
         _state.value = BusUiState(
             selectedOperators = selectedOps,
             buses = buses,
@@ -146,7 +152,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             consumerKeySet = settings.consumerKey != null,
             favoritePoleIds = favorites,
             selectedStopPoleId = stop,
-            approaching = approaching
+            approaching = approaching,
+            busCounts = counts
         )
     }
 
@@ -218,4 +225,3 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         const val REFRESH_INTERVAL_MS = 30_000L
     }
 }
-

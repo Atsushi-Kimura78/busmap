@@ -1,18 +1,25 @@
 package com.atsushi.busmap.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Refresh
@@ -23,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,7 +53,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,7 +71,7 @@ import java.util.Date
 import java.util.Locale
 
 internal fun Operator.uiColor(): Color = when (this) {
-    Operator.TOEI -> Color(0xFF1A7F37)
+    Operator.TOEI -> Color(0xFF00A040)
     Operator.TOKYU -> Color(0xFFD32F2F)
 }
 
@@ -68,6 +82,132 @@ internal fun OperatorDot(operator: Operator, size: Dp = 10.dp) {
             .size(size)
             .background(operator.uiColor(), CircleShape)
     )
+}
+
+@Composable
+private fun BusIllustration(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(width = 40.dp, height = 26.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.dp.toPx()
+        val bodyH = h * 0.80f
+        val corner = 4.dp.toPx()
+
+        // body
+        drawRoundRect(
+            color = Color(0xFFFFFBF0),
+            topLeft = Offset.Zero,
+            size = Size(w, bodyH),
+            cornerRadius = CornerRadius(corner, corner)
+        )
+        // stripe band
+        drawRect(
+            color = color,
+            topLeft = Offset(stroke, h * 0.50f),
+            size = Size(w - stroke * 2, h * 0.14f)
+        )
+        // windows
+        val winColor = Color(0xFF9FD3F5)
+        val margin = w * 0.07f
+        val gap = w * 0.04f
+        val winW = (w - margin * 2 - gap * 2) / 3f
+        for (i in 0 until 3) {
+            drawRoundRect(
+                color = winColor,
+                topLeft = Offset(margin + i * (winW + gap), h * 0.12f),
+                size = Size(winW, h * 0.27f),
+                cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+            )
+        }
+        // outline
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(w - stroke, bodyH - stroke),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = stroke)
+        )
+        // wheels
+        val r = h * 0.15f
+        val cy = h * 0.85f
+        listOf(w * 0.22f, w * 0.78f).forEach { cx ->
+            drawCircle(color = Color(0xFF263238), radius = r, center = Offset(cx, cy))
+            drawCircle(color = Color(0xFFB0BEC5), radius = r * 0.4f, center = Offset(cx, cy))
+        }
+    }
+}
+
+@Composable
+private fun OperatorCard(
+    operator: Operator,
+    selected: Boolean,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val color = operator.uiColor()
+    val shape = RoundedCornerShape(16.dp)
+    val surface = MaterialTheme.colorScheme.surface
+    val bg = if (selected) color.copy(alpha = 0.14f).compositeOver(surface) else surface
+    val contentAlpha = if (selected) 1f else 0.55f
+    Box(
+        modifier = modifier
+            .background(bg, shape)
+            .border(2.dp, color.copy(alpha = contentAlpha), shape)
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .alpha(contentAlpha)
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BusIllustration(color = color)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = operator.labelJa,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.size(22.dp)) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .background(color, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = "選択中",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun operatorSubtitle(state: BusUiState, operator: Operator): String {
+    if (operator == Operator.TOKYU && !state.consumerKeySet) return "トークン未設定"
+    val count = state.busCounts[operator]
+    return "運行中 ${count?.toString() ?: "--"}台"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,15 +234,16 @@ fun BusMapApp(viewModel: BusViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Operator.values().forEach { op ->
-                        FilterChip(
+                        OperatorCard(
+                            operator = op,
                             selected = op in state.selectedOperators,
+                            subtitle = operatorSubtitle(state, op),
                             onClick = { viewModel.toggleOperator(op) },
-                            label = { Text(op.labelJa) },
-                            leadingIcon = { OperatorDot(op) }
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -303,4 +444,3 @@ private fun SettingsDialog(
         }
     )
 }
-
