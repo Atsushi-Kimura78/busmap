@@ -242,6 +242,13 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // 東急バスはODPTにリアルタイム位置を提供していないため、バス停・路線のみ表示する
+        if (operator == Operator.TOKYU) {
+            loading.remove(operator)
+            publish()
+            return false
+        }
+
         try {
             val buses = repository.refreshBuses(operator, key)
             if (operator !in selectedOps) return false

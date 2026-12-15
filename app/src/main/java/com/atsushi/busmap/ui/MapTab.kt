@@ -1,5 +1,7 @@
 package com.atsushi.busmap.ui
 
+import android.util.Log
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -142,6 +144,8 @@ private const val FAV_IMAGE_PREFIX = "fav:"
 private const val PROP_POLE_ID = "poleId"
 private const val PROP_ICON = "icon"
 
+private const val TOKYU_STOPS_SOURCE_ID = "tokyu-stops"
+private const val TOKYU_STOPS_LAYER_ID = "tokyu-stops-layer"
 private const val STOP_HL_SOURCE_ID = "selected-stop-highlight"
 private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 
@@ -555,6 +559,19 @@ fun MapTab(
                     )
                 )
 
+                // Tokyu stops (no realtime bus data; stops/routes only), visible when zoomed in
+                style.addSource(
+                    GeoJsonSource(TOKYU_STOPS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addLayer(
+                    CircleLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
+                        PropertyFactory.circleRadius(4f),
+                        PropertyFactory.circleColor("#D32F2F"),
+                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeWidth(1.5f)
+                    ).apply { minZoom = 13f }
+                )
+
                 // Selected stop highlight (above the bus layer, below favorite stars)
                 style.addSource(
                     GeoJsonSource(STOP_HL_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
@@ -800,6 +817,25 @@ fun MapTab(
         }
         addedFavImages.clear()
         addedFavImages.addAll(current)
+    }
+
+    LaunchedEffect(styleReady, map, state.polesById, state.selectedOperators) {
+        if (!styleReady) return@LaunchedEffect
+        val style = map?.style ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(TOKYU_STOPS_SOURCE_ID) ?: return@LaunchedEffect
+        val features = if (Operator.TOKYU in state.selectedOperators) {
+            state.polesById.values
+                .filter { it.operator == Operator.TOKYU }
+                .map { pole ->
+                    Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)).apply {
+                        addStringProperty(PROP_POLE_ID, pole.id)
+                    }
+                }
+        } else {
+            emptyList()
+        }
+        Log.d("busmap-odpt", "tokyu stop dots=${features.size}")
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
     LaunchedEffect(styleReady, map, state.selectedStopPoleId, state.polesById) {

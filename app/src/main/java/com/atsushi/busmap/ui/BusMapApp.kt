@@ -205,6 +205,7 @@ private fun OperatorCard(
 }
 
 private fun operatorSubtitle(state: BusUiState, operator: Operator): String {
+    if (operator == Operator.TOKYU) return "バス停・路線のみ"
     val count = state.busCounts[operator]
     return "運行中 ${count?.toString() ?: "--"}台"
 }
