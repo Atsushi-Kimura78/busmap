@@ -1,5 +1,6 @@
 package com.atsushi.busmap.data
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -43,6 +44,7 @@ class OdptClient {
     ): String =
         withContext(Dispatchers.IO) {
             val url = buildUrl(resource, operator, consumerKey, sameAs)
+            Log.d(TAG, "GET $resource operator=${operator.name} keySet=${!consumerKey.isNullOrBlank()}")
             val conn = URL(url).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = "GET"
@@ -51,6 +53,7 @@ class OdptClient {
                 conn.setRequestProperty("Accept", "application/json")
                 conn.setRequestProperty("User-Agent", "busmap/1.0")
                 val code = conn.responseCode
+                Log.d(TAG, "$resource operator=${operator.name} HTTP $code")
                 if (code !in 200..299) {
                     val detail = try {
                         conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
@@ -60,13 +63,16 @@ class OdptClient {
                     }
                     throw IOException("HTTP $code" + if (detail.isNotBlank()) ": $detail" else "")
                 }
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                Log.d(TAG, "$resource operator=${operator.name} body=${body.length}chars head=${body.take(120)}")
+                body
             } finally {
                 conn.disconnect()
             }
         }
 
     companion object {
+        private const val TAG = "busmap-odpt"
         private const val TOEI_BASE = "https://api-public.odpt.org/api/v4/"
         private const val TOKYU_BASE = "https://api.odpt.org/api/v4/"
 

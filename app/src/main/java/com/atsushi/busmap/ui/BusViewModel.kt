@@ -1,5 +1,6 @@
 package com.atsushi.busmap.ui
 
+import android.util.Log
 import com.atsushi.busmap.BuildConfig
 
 import android.app.Application
@@ -207,7 +208,9 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadOnce(operator: Operator): Boolean {
         val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         val d = data.getValue(operator)
+        Log.d("busmap-odpt", "loadOnce ${operator.name} keySet=${key != null}")
         if (operator == Operator.TOKYU && key == null) {
+            Log.w("busmap-odpt", "TOKYU skipped: ODPT_CONSUMER_KEY is blank (check local.properties)")
             d.buses = emptyList()
             d.lastUpdated = null
             loading.remove(operator)
@@ -224,6 +227,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (poles, patterns) = repository.loadStatic(operator, key)
                 if (operator !in selectedOps) return false
+                Log.d("busmap-odpt", "${operator.name} static poles=${poles.size} patterns=${patterns.size}")
                 d.poles = poles.associateBy { it.id }
                 d.patterns = patterns.associateBy { it.id }
             } catch (e: CancellationException) {
@@ -241,6 +245,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val buses = repository.refreshBuses(operator, key)
             if (operator !in selectedOps) return false
+            Log.d("busmap-odpt", "${operator.name} buses=${buses.size}")
             d.buses = buses
             d.lastUpdated = System.currentTimeMillis()
             errors.remove(operator)
