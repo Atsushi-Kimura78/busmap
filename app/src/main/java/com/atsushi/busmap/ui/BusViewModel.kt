@@ -12,6 +12,7 @@ import com.atsushi.busmap.data.BusStopPole
 import com.atsushi.busmap.data.BusVehicle
 import com.atsushi.busmap.data.Operator
 import com.atsushi.busmap.data.RoutePattern
+import com.atsushi.busmap.data.LatLon
 import com.atsushi.busmap.data.RouteShape
 import com.atsushi.busmap.data.SettingsStore
 import com.atsushi.busmap.data.computeApproaching
@@ -127,7 +128,11 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         if (operator == Operator.TOKYU && key == null) return
         viewModelScope.launch {
             try {
-                val shape = repository.routeShape(operator, patternId, key)
+                var shape = repository.routeShape(operator, patternId, key)
+                if (shape == null || shape.points.size < 2) {
+                    // 東急等 ug:region が無い場合はバス停の並びを結んで路線線にする
+                    shape = fallbackShape(operator, patternId)
+                }
                 Log.d("busmap-odpt", "stop route shape ${operator.name} pattern=$patternId points=${shape?.points?.size}")
                 if (token == routeToken && shape != null) {
                     routeShape = shape
@@ -178,6 +183,21 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
                 // Card-only fallback: no highlight, no error banner.
             }
         }
+    }
+
+    private fun fallbackShape(operator: Operator, patternId: String): RouteShape? {
+        val d = data.getValue(operator)
+        val pattern = d.patterns[patternId] ?: return null
+        val poles = pattern.poleIdsInOrder.mapNotNull { d.poles[it] }
+        if (poles.size < 2) return null
+        return RouteShape(
+            patternId = patternId,
+            operator = operator,
+            title = pattern.title,
+            originName = poles.first().title,
+            destinationName = poles.last().title,
+            points = poles.map { LatLon(it.lat, it.lon) }
+        )
     }
 
     private fun clearRouteShape() {
