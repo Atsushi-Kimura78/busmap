@@ -9,15 +9,6 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("busmap_settings", Context.MODE_PRIVATE)
 
-    var consumerKey: String?
-        get() = prefs.getString(KEY_CONSUMER_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
-        set(value) {
-            val trimmed = value?.trim()
-            prefs.edit().apply {
-                if (trimmed.isNullOrEmpty()) remove(KEY_CONSUMER_KEY) else putString(KEY_CONSUMER_KEY, trimmed)
-            }.apply()
-        }
-
     fun favoritePoleIds(operator: Operator): List<String> {
         val raw = prefs.getString(favoritesKey(operator), null) ?: return emptyList()
         return try {
@@ -47,7 +38,4 @@ class SettingsStore(context: Context) {
 
     private fun favoritesKey(operator: Operator): String = "favorites_${operator.name}"
 
-    private companion object {
-        const val KEY_CONSUMER_KEY = "consumer_key"
-    }
 }

@@ -1,5 +1,7 @@
 package com.atsushi.busmap.ui
 
+import android.util.Log
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -117,6 +119,7 @@ private const val PROP_KIND = "kind"
 private const val IMG_BUS_TOEI_R = "bus-toei-r"
 private const val IMG_BUS_TOEI_L = "bus-toei-l"
 private const val IMG_BUS_TOKYU_R = "bus-tokyu-r"
+private const val IMG_STOP_TOKYU = "stop-tokyu"
 private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
 private const val IMG_ME_PERSON = "my-location-person"
 private const val IMG_ROUTE_START = "route-start"
@@ -142,6 +145,8 @@ private const val FAV_IMAGE_PREFIX = "fav:"
 private const val PROP_POLE_ID = "poleId"
 private const val PROP_ICON = "icon"
 
+private const val TOKYU_STOPS_SOURCE_ID = "tokyu-stops"
+private const val TOKYU_STOPS_LAYER_ID = "tokyu-stops-layer"
 private const val STOP_HL_SOURCE_ID = "selected-stop-highlight"
 private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 
@@ -262,6 +267,49 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
     c.scale(s, s)
     drawBusIcon(c, bandColor)
     c.restore()
+    return bmp
+}
+
+// Red bus-stop sign: round BUS sign on top, timetable board below.
+private fun createBusStopBitmap(bandColor: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    drawBadge(c, bandColor)
+    val red = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = bandColor
+    }
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    val gray = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF757575.toInt()
+    }
+    // round sign with white band (kept clear of the badge top)
+    c.save()
+    val clip = android.graphics.Path().apply { addCircle(BADGE_CX, 50f, 20f, android.graphics.Path.Direction.CW) }
+    c.clipPath(clip)
+    c.drawCircle(BADGE_CX, 50f, 20f, red)
+    c.drawRect(RectF(BADGE_CX - 20f, 42f, BADGE_CX + 20f, 58f), white)
+    c.restore()
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF37474F.toInt()
+        textSize = 14f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    val fm = text.fontMetrics
+    c.drawText("BUS", BADGE_CX, 50f - (fm.ascent + fm.descent) / 2f, text)
+    c.drawRect(RectF(BADGE_CX - 2.5f, 69f, BADGE_CX + 2.5f, 75f), gray)
+    // timetable board
+    c.drawRoundRect(RectF(BADGE_CX - 17f, 75f, BADGE_CX + 17f, 109f), 3f, 3f, gray)
+    c.drawRect(RectF(BADGE_CX - 13f, 79f, BADGE_CX + 13f, 105f), white)
+    for (i in 0 until 3) {
+        val y = 84f + i * 6f
+        c.drawRoundRect(RectF(BADGE_CX - 9f, y, BADGE_CX + 9f, y + 3f), 1.5f, 1.5f, gray)
+    }
     return bmp
 }
 
@@ -421,15 +469,16 @@ private fun computeBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Doubl
 @Composable
 fun MapTab(
     state: BusUiState,
-    onOpenSettings: () -> Unit,
     onBusSelected: (BusVehicle?) -> Unit,
     onSelectStop: (String?) -> Unit,
+    onStopRouteSelected: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onMapFocusConsumed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val currentOnSelectStop by rememberUpdatedState(onSelectStop)
+    val currentOnStopRouteSelected by rememberUpdatedState(onStopRouteSelected)
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember { MapView(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -529,6 +578,7 @@ fun MapTab(
                 style.addImage(IMG_BUS_TOEI_L, flipHorizontally(toeiR))
                 style.addImage(IMG_BUS_TOKYU_R, tokyuR)
                 style.addImage(IMG_BUS_TOKYU_L, flipHorizontally(tokyuR))
+                style.addImage(IMG_STOP_TOKYU, createBusStopBitmap(0xFFD32F2F.toInt()))
                 style.addImage(IMG_ME_PERSON, createPersonBitmap())
                 val toeiExpr = Expression.match(
                     Expression.get(PROP_FACING),
@@ -550,6 +600,19 @@ fun MapTab(
                 style.addLayer(
                     SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(iconExpr),
+                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    )
+                )
+
+                // Tokyu stops (no realtime bus data; stops/routes only), visible when zoomed in
+                style.addSource(
+                    GeoJsonSource(TOKYU_STOPS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addLayer(
+                    SymbolLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(IMG_STOP_TOKYU),
                         PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
@@ -622,7 +685,15 @@ fun MapTab(
                 }
                 if (starPoleId != null) {
                     selectedIds = emptyList()
-                    currentOnSelectStop(starPoleId)
+                    currentOnStopRouteSelected(starPoleId)
+                    return@addOnMapClickListener true
+                }
+                val stopPoleId = m.queryRenderedFeatures(starRect, TOKYU_STOPS_LAYER_ID).firstNotNullOfOrNull {
+                    if (it.hasProperty(PROP_POLE_ID)) it.getStringProperty(PROP_POLE_ID) else null
+                }
+                if (stopPoleId != null) {
+                    selectedIds = emptyList()
+                    currentOnStopRouteSelected(stopPoleId)
                     return@addOnMapClickListener true
                 }
                 val pad = 24f
@@ -803,6 +874,25 @@ fun MapTab(
         addedFavImages.addAll(current)
     }
 
+    LaunchedEffect(styleReady, map, state.polesById, state.selectedOperators) {
+        if (!styleReady) return@LaunchedEffect
+        val style = map?.style ?: return@LaunchedEffect
+        val source = style.getSourceAs<GeoJsonSource>(TOKYU_STOPS_SOURCE_ID) ?: return@LaunchedEffect
+        val features = if (Operator.TOKYU in state.selectedOperators) {
+            state.polesById.values
+                .filter { it.operator == Operator.TOKYU }
+                .map { pole ->
+                    Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)).apply {
+                        addStringProperty(PROP_POLE_ID, pole.id)
+                    }
+                }
+        } else {
+            emptyList()
+        }
+        Log.d("busmap-odpt", "tokyu stop dots=${features.size}")
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
     LaunchedEffect(styleReady, map, state.selectedStopPoleId, state.polesById) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
@@ -854,8 +944,7 @@ fun MapTab(
     val selectedStopPole: BusStopPole? =
         if (selectedBus == null) state.selectedStopPoleId?.let { state.polesById[it] } else null
 
-    val needsKey = state.needsKey
-    val showCount = state.selectedOperators.any { it != Operator.TOKYU || state.consumerKeySet }
+    val showCount = state.buses.isNotEmpty()
 
     Box(modifier = modifier) {
         AndroidView(
@@ -870,9 +959,6 @@ fun MapTab(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (needsKey) {
-                KeyGuidanceCard(onOpenSettings = onOpenSettings)
-            }
             if (showCount && selectedBus == null && selectedStopPole == null) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

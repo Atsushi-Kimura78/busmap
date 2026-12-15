@@ -1,5 +1,8 @@
 package com.atsushi.busmap.ui
 
+import android.util.Log
+import com.atsushi.busmap.BuildConfig
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +12,7 @@ import com.atsushi.busmap.data.BusStopPole
 import com.atsushi.busmap.data.BusVehicle
 import com.atsushi.busmap.data.Operator
 import com.atsushi.busmap.data.RoutePattern
+import com.atsushi.busmap.data.LatLon
 import com.atsushi.busmap.data.RouteShape
 import com.atsushi.busmap.data.SettingsStore
 import com.atsushi.busmap.data.computeApproaching
@@ -28,7 +32,6 @@ data class BusUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val lastUpdatedEpochMs: Long? = null,
-    val consumerKeySet: Boolean = false,
     val favoritePoleIds: List<String> = emptyList(),
     val selectedStopPoleId: String? = null,
     val approaching: List<ApproachingBus> = emptyList(),
@@ -37,11 +40,7 @@ data class BusUiState(
     val routeShape: RouteShape? = null,
     val mapFocusPoleId: String? = null,
     val mapFocusSeq: Int = 0
-) {
-    /** True when Tokyu is selected but no consumer key is configured. */
-    val needsKey: Boolean
-        get() = Operator.TOKYU in selectedOperators && !consumerKeySet
-}
+)
 
 class BusViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -99,27 +98,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         selectedOps.forEach { startLoop(it) }
     }
 
-    fun setConsumerKey(key: String?) {
-        settings.consumerKey = key
-        val isSet = settings.consumerKey != null
-        clearRouteShape()
-        if (Operator.TOKYU in selectedOps) {
-            if (isSet) {
-                errors.remove(Operator.TOKYU)
-                publish()
-                startLoop(Operator.TOKYU)
-                return
-            } else {
-                jobs.remove(Operator.TOKYU)?.cancel()
-                loading.remove(Operator.TOKYU)
-                errors.remove(Operator.TOKYU)
-                val d = data.getValue(Operator.TOKYU)
-                d.buses = emptyList()
-                d.lastUpdated = null
-            }
-        }
-        publish()
-    }
 
     fun toggleFavorite(poleId: String) {
         val operator = data.values.firstNotNullOfOrNull { it.poles[poleId]?.operator }
@@ -132,7 +110,40 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStop(poleId: String?) {
         selectedStopPoleId = poleId
+        if (poleId == null) clearRouteShape()
         publish()
+    }
+
+    /** Stop tap (e.g. Tokyu, no realtime buses): select stop and highlight its route like a bus tap. */
+    fun onStopRouteSelected(poleId: String) {
+        selectedStopPoleId = poleId
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] }
+        val patternId = pole?.patternIds?.firstOrNull()
+        val token = ++routeToken
+        routeShape = null
+        publish()
+        if (pole == null || patternId == null) return
+        val operator = pole.operator
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
+        if (operator == Operator.TOKYU && key == null) return
+        viewModelScope.launch {
+            try {
+                var shape = repository.routeShape(operator, patternId, key)
+                if (shape == null || shape.points.size < 2) {
+                    // 東急等 ug:region が無い場合はバス停の並びを結んで路線線にする
+                    shape = fallbackShape(operator, patternId)
+                }
+                Log.d("busmap-odpt", "stop route shape ${operator.name} pattern=$patternId points=${shape?.points?.size}")
+                if (token == routeToken && shape != null) {
+                    routeShape = shape
+                    publish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("busmap-odpt", "stop route shape failed: ${e.message}")
+            }
+        }
     }
 
     fun showStopOnMap(poleId: String) {
@@ -157,7 +168,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         if (bus == null) return
         val patternId = bus.patternId ?: return
         val operator = bus.operator
-        val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         if (operator == Operator.TOKYU && key == null) return
         viewModelScope.launch {
             try {
@@ -172,6 +183,21 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
                 // Card-only fallback: no highlight, no error banner.
             }
         }
+    }
+
+    private fun fallbackShape(operator: Operator, patternId: String): RouteShape? {
+        val d = data.getValue(operator)
+        val pattern = d.patterns[patternId] ?: return null
+        val poles = pattern.poleIdsInOrder.mapNotNull { d.poles[it] }
+        if (poles.size < 2) return null
+        return RouteShape(
+            patternId = patternId,
+            operator = operator,
+            title = pattern.title,
+            originName = poles.first().title,
+            destinationName = poles.last().title,
+            points = poles.map { LatLon(it.lat, it.lon) }
+        )
     }
 
     private fun clearRouteShape() {
@@ -206,7 +232,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             loading = sel.any { it in loading },
             error = sel.firstNotNullOfOrNull { errors[it] },
             lastUpdatedEpochMs = sel.mapNotNull { data.getValue(it).lastUpdated }.maxOrNull(),
-            consumerKeySet = settings.consumerKey != null,
             favoritePoleIds = favorites,
             selectedStopPoleId = stop,
             approaching = approaching,
@@ -230,9 +255,11 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Returns false if the loop should stop (e.g. API key required but missing). */
     private suspend fun loadOnce(operator: Operator): Boolean {
-        val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         val d = data.getValue(operator)
+        Log.d("busmap-odpt", "loadOnce ${operator.name} keySet=${key != null}")
         if (operator == Operator.TOKYU && key == null) {
+            Log.w("busmap-odpt", "TOKYU skipped: ODPT_CONSUMER_KEY is blank (check local.properties)")
             d.buses = emptyList()
             d.lastUpdated = null
             loading.remove(operator)
@@ -249,6 +276,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (poles, patterns) = repository.loadStatic(operator, key)
                 if (operator !in selectedOps) return false
+                Log.d("busmap-odpt", "${operator.name} static poles=${poles.size} patterns=${patterns.size}")
                 d.poles = poles.associateBy { it.id }
                 d.patterns = patterns.associateBy { it.id }
             } catch (e: CancellationException) {
@@ -263,9 +291,17 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // 東急バスはODPTにリアルタイム位置を提供していないため、バス停・路線のみ表示する
+        if (operator == Operator.TOKYU) {
+            loading.remove(operator)
+            publish()
+            return false
+        }
+
         try {
             val buses = repository.refreshBuses(operator, key)
             if (operator !in selectedOps) return false
+            Log.d("busmap-odpt", "${operator.name} buses=${buses.size}")
             d.buses = buses
             d.lastUpdated = System.currentTimeMillis()
             errors.remove(operator)
