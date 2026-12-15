@@ -119,6 +119,7 @@ private const val PROP_KIND = "kind"
 private const val IMG_BUS_TOEI_R = "bus-toei-r"
 private const val IMG_BUS_TOEI_L = "bus-toei-l"
 private const val IMG_BUS_TOKYU_R = "bus-tokyu-r"
+private const val IMG_STOP_TOKYU = "stop-tokyu"
 private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
 private const val IMG_ME_PERSON = "my-location-person"
 private const val IMG_ROUTE_START = "route-start"
@@ -266,6 +267,35 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
     c.scale(s, s)
     drawBusIcon(c, bandColor)
     c.restore()
+    return bmp
+}
+
+// Red bus-stop sign: white badge with red ring, sign board on a pole.
+private fun createBusStopBitmap(bandColor: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    drawBadge(c, bandColor)
+    val red = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = bandColor
+    }
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFFFFFF.toInt()
+    }
+    // pole
+    c.drawRoundRect(RectF(BADGE_CX - 4f, 62f, BADGE_CX + 4f, 112f), 4f, 4f, red)
+    // sign board
+    c.drawRoundRect(RectF(BADGE_CX - 34f, 26f, BADGE_CX + 34f, 68f), 8f, 8f, red)
+    c.drawRoundRect(RectF(BADGE_CX - 27f, 33f, BADGE_CX + 27f, 61f), 5f, 5f, white)
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = bandColor
+        textSize = 30f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    val fm = text.fontMetrics
+    c.drawText("停", BADGE_CX, 47f - (fm.ascent + fm.descent) / 2f, text)
     return bmp
 }
 
@@ -534,6 +564,7 @@ fun MapTab(
                 style.addImage(IMG_BUS_TOEI_L, flipHorizontally(toeiR))
                 style.addImage(IMG_BUS_TOKYU_R, tokyuR)
                 style.addImage(IMG_BUS_TOKYU_L, flipHorizontally(tokyuR))
+                style.addImage(IMG_STOP_TOKYU, createBusStopBitmap(0xFFD32F2F.toInt()))
                 style.addImage(IMG_ME_PERSON, createPersonBitmap())
                 val toeiExpr = Expression.match(
                     Expression.get(PROP_FACING),
@@ -567,7 +598,7 @@ fun MapTab(
                 )
                 style.addLayer(
                     SymbolLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
-                        PropertyFactory.iconImage(IMG_BUS_TOKYU_R),
+                        PropertyFactory.iconImage(IMG_STOP_TOKYU),
                         PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
