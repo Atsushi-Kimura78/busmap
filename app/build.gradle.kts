@@ -21,8 +21,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
-        // TODO: 東急バス用ODPTトークンを設定する。local.properties に ODPT_CONSUMER_KEY=xxxx と書く
-        //       （local.properties は .gitignore 済み。実トークンは公開リポジトリにコミットしない）
         val odptKey = localProps.getProperty("ODPT_CONSUMER_KEY", "")
         buildConfigField("String", "ODPT_CONSUMER_KEY", "\"$odptKey\"")
     }
@@ -71,6 +69,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.viewmodel.ktx)
     implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.lifecycle.runtime.compose)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
