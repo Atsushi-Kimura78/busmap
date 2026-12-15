@@ -9,6 +9,15 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("busmap_settings", Context.MODE_PRIVATE)
 
+    fun selectedOperators(): Set<Operator> =
+        decodeSelectedOperators(prefs.getString(KEY_SELECTED_OPERATORS, null))
+
+    fun setSelectedOperators(operators: Set<Operator>) {
+        prefs.edit()
+            .putString(KEY_SELECTED_OPERATORS, encodeSelectedOperators(operators))
+            .apply()
+    }
+
     fun favoritePoleIds(operator: Operator): List<String> {
         val raw = prefs.getString(favoritesKey(operator), null) ?: return emptyList()
         return try {
@@ -38,4 +47,20 @@ class SettingsStore(context: Context) {
 
     private fun favoritesKey(operator: Operator): String = "favorites_${operator.name}"
 
+    private companion object {
+        const val KEY_SELECTED_OPERATORS = "selected_operators"
+    }
+}
+
+internal fun encodeSelectedOperators(operators: Set<Operator>): String =
+    Operator.values()
+        .filter { it in operators }
+        .joinToString(",") { it.name }
+
+internal fun decodeSelectedOperators(raw: String?): Set<Operator> {
+    if (raw.isNullOrBlank()) return Operator.values().toSet()
+    val selected = raw.split(",")
+        .mapNotNull { name -> Operator.values().firstOrNull { it.name == name.trim() } }
+        .toSet()
+    return selected.ifEmpty { Operator.values().toSet() }
 }

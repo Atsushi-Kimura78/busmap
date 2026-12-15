@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +119,7 @@ private const val PROP_KIND = "kind"
 private const val IMG_BUS_TOEI_R = "bus-toei-r"
 private const val IMG_BUS_TOEI_L = "bus-toei-l"
 private const val IMG_BUS_TOKYU_R = "bus-tokyu-r"
+private const val IMG_STOP_TOEI = "stop-toei"
 private const val IMG_STOP_TOKYU = "stop-tokyu"
 private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
 private const val IMG_ME_PERSON = "my-location-person"
@@ -144,8 +146,8 @@ private const val FAV_IMAGE_PREFIX = "fav:"
 private const val PROP_POLE_ID = "poleId"
 private const val PROP_ICON = "icon"
 
-private const val TOKYU_STOPS_SOURCE_ID = "tokyu-stops"
-private const val TOKYU_STOPS_LAYER_ID = "tokyu-stops-layer"
+private const val STOPS_SOURCE_ID = "bus-stops"
+private const val STOPS_LAYER_ID = "bus-stops-layer"
 private const val STOP_HL_SOURCE_ID = "selected-stop-highlight"
 private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 
@@ -471,9 +473,11 @@ fun MapTab(
     onBusSelected: (BusVehicle?) -> Unit,
     onSelectStop: (String?) -> Unit,
     onStopRouteSelected: (String) -> Unit,
+    onRouteSelected: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onMapFocusConsumed: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    topContent: @Composable ColumnScope.() -> Unit = {}
 ) {
     val context = LocalContext.current
     val currentOnSelectStop by rememberUpdatedState(onSelectStop)
@@ -568,6 +572,28 @@ fun MapTab(
                     )
                 )
 
+                // Bus stops for both operators. Vehicle markers are added after
+                // this layer so the selected route's buses stay visible above stops.
+                style.addSource(
+                    GeoJsonSource(STOPS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
+                )
+                style.addImage(IMG_STOP_TOEI, createBusStopBitmap(0xFF00A040.toInt()))
+                style.addImage(IMG_STOP_TOKYU, createBusStopBitmap(0xFFD32F2F.toInt()))
+                val stopIconExpr = Expression.match(
+                    Expression.get(PROP_OPERATOR),
+                    Expression.literal(IMG_STOP_TOEI),
+                    Expression.stop(Operator.TOEI.name, Expression.literal(IMG_STOP_TOEI)),
+                    Expression.stop(Operator.TOKYU.name, Expression.literal(IMG_STOP_TOKYU))
+                )
+                style.addLayer(
+                    SymbolLayer(STOPS_LAYER_ID, STOPS_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(stopIconExpr),
+                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    )
+                )
+
                 style.addSource(
                     GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
                 )
@@ -577,7 +603,6 @@ fun MapTab(
                 style.addImage(IMG_BUS_TOEI_L, flipHorizontally(toeiR))
                 style.addImage(IMG_BUS_TOKYU_R, tokyuR)
                 style.addImage(IMG_BUS_TOKYU_L, flipHorizontally(tokyuR))
-                style.addImage(IMG_STOP_TOKYU, createBusStopBitmap(0xFFD32F2F.toInt()))
                 style.addImage(IMG_ME_PERSON, createPersonBitmap())
                 val toeiExpr = Expression.match(
                     Expression.get(PROP_FACING),
@@ -599,19 +624,6 @@ fun MapTab(
                 style.addLayer(
                     SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(iconExpr),
-                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
-                        PropertyFactory.iconAllowOverlap(true),
-                        PropertyFactory.iconIgnorePlacement(true)
-                    )
-                )
-
-                // Tokyu stops (no realtime bus data; stops/routes only), visible when zoomed in
-                style.addSource(
-                    GeoJsonSource(TOKYU_STOPS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
-                )
-                style.addLayer(
-                    SymbolLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
-                        PropertyFactory.iconImage(IMG_STOP_TOKYU),
                         PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
@@ -677,9 +689,10 @@ fun MapTab(
             }
             m.addOnMapClickListener { latLng ->
                 val p = m.projection.toScreenLocation(latLng)
-                val starPad = 28f
-                val starRect = RectF(p.x - starPad, p.y - starPad, p.x + starPad, p.y + starPad)
-                val starPoleId = m.queryRenderedFeatures(starRect, FAV_LAYER_ID).firstNotNullOfOrNull {
+                val pad = 28f
+                val rect = RectF(p.x - pad, p.y - pad, p.x + pad, p.y + pad)
+
+                val starPoleId = m.queryRenderedFeatures(rect, FAV_LAYER_ID).firstNotNullOfOrNull {
                     if (it.hasProperty(PROP_POLE_ID)) it.getStringProperty(PROP_POLE_ID) else null
                 }
                 if (starPoleId != null) {
@@ -687,7 +700,22 @@ fun MapTab(
                     currentOnStopRouteSelected(starPoleId)
                     return@addOnMapClickListener true
                 }
-                val stopPoleId = m.queryRenderedFeatures(starRect, TOKYU_STOPS_LAYER_ID).firstNotNullOfOrNull {
+
+                // 路線選択後に表示されるバスは、重なったバス停より優先してタップできる。
+                val busFeatures = m.queryRenderedFeatures(rect, LAYER_ID)
+                val ids = busFeatures.mapNotNull {
+                    if (it.hasProperty(PROP_ID) && it.hasProperty(PROP_OPERATOR)) {
+                        it.getStringProperty(PROP_OPERATOR) + "|" + it.getStringProperty(PROP_ID)
+                    } else {
+                        null
+                    }
+                }.distinct()
+                if (ids.isNotEmpty()) {
+                    selectedIds = ids
+                    return@addOnMapClickListener true
+                }
+
+                val stopPoleId = m.queryRenderedFeatures(rect, STOPS_LAYER_ID).firstNotNullOfOrNull {
                     if (it.hasProperty(PROP_POLE_ID)) it.getStringProperty(PROP_POLE_ID) else null
                 }
                 if (stopPoleId != null) {
@@ -695,19 +723,10 @@ fun MapTab(
                     currentOnStopRouteSelected(stopPoleId)
                     return@addOnMapClickListener true
                 }
-                val pad = 24f
-                val rect = RectF(p.x - pad, p.y - pad, p.x + pad, p.y + pad)
-                val features = m.queryRenderedFeatures(rect, LAYER_ID)
-                val ids = features.mapNotNull {
-                    if (it.hasProperty(PROP_ID) && it.hasProperty(PROP_OPERATOR)) {
-                        it.getStringProperty(PROP_OPERATOR) + "|" + it.getStringProperty(PROP_ID)
-                    } else {
-                        null
-                    }
-                }.distinct()
-                selectedIds = ids
+
+                selectedIds = emptyList()
                 currentOnSelectStop(null)
-                ids.isNotEmpty()
+                false
             }
         }
 
@@ -876,18 +895,15 @@ fun MapTab(
     LaunchedEffect(styleReady, map, state.polesById, state.selectedOperators) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
-        val source = style.getSourceAs<GeoJsonSource>(TOKYU_STOPS_SOURCE_ID) ?: return@LaunchedEffect
-        val features = if (Operator.TOKYU in state.selectedOperators) {
-            state.polesById.values
-                .filter { it.operator == Operator.TOKYU }
-                .map { pole ->
-                    Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)).apply {
-                        addStringProperty(PROP_POLE_ID, pole.id)
-                    }
+        val source = style.getSourceAs<GeoJsonSource>(STOPS_SOURCE_ID) ?: return@LaunchedEffect
+        val features = state.polesById.values
+            .filter { it.operator in state.selectedOperators }
+            .map { pole ->
+                Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)).apply {
+                    addStringProperty(PROP_POLE_ID, pole.id)
+                    addStringProperty(PROP_OPERATOR, pole.operator.name)
                 }
-        } else {
-            emptyList()
-        }
+            }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
@@ -939,10 +955,15 @@ fun MapTab(
         onBusSelected(selectedBus)
     }
 
+    // 路線を切り替えたら、前の路線で選んでいたバスカードは閉じる。
+    LaunchedEffect(state.selectedPatternId, state.buses) {
+        val visibleIds = state.buses.map { busKey(it) }.toSet()
+        val filtered = selectedIds.filter { it in visibleIds }
+        if (filtered != selectedIds) selectedIds = filtered
+    }
+
     val selectedStopPole: BusStopPole? =
         if (selectedBus == null) state.selectedStopPoleId?.let { state.polesById[it] } else null
-
-    val showCount = state.buses.isNotEmpty()
 
     Box(modifier = modifier) {
         AndroidView(
@@ -957,20 +978,7 @@ fun MapTab(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (showCount && selectedBus == null && selectedStopPole == null) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    Text(
-                        text = "運行中 ${state.buses.size}台",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-            }
+            topContent()
             if (selectedBus != null) {
                 SelectedBusCard(
                     bus = selectedBus,
@@ -985,6 +993,7 @@ fun MapTab(
                     state = state,
                     isFavorite = selectedStopPole.id in state.favoritePoleIds,
                     onToggleFavorite = { onToggleFavorite(selectedStopPole.id) },
+                    onRouteSelected = onRouteSelected,
                     onClose = { onSelectStop(null) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1199,8 +1208,11 @@ private fun SelectedBusCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(

@@ -46,6 +46,18 @@ class BusRepository(private val client: OdptClient = OdptClient()) {
     }
 }
 
+/**
+ * 車両位置はバス停・路線を選んだときだけ表示する。
+ * 路線未選択時は空、選択時はその路線パターンのバスだけを返す。
+ */
+fun visibleBuses(
+    buses: List<BusVehicle>,
+    selectedPatternId: String?
+): List<BusVehicle> {
+    if (selectedPatternId == null) return emptyList()
+    return buses.filter { it.patternId == selectedPatternId }
+}
+
 private const val MAX_STOPS_AWAY = 30
 private const val MINUTES_PER_STOP = 2
 

@@ -1,18 +1,22 @@
 package jp.busmap.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,22 +31,15 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -177,11 +175,12 @@ private fun OperatorCard(
 ) {
     val color = operator.uiColor()
     val shape = RoundedCornerShape(16.dp)
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
     val bg = if (selected) color.copy(alpha = 0.14f).compositeOver(surface) else surface
     val contentAlpha = if (selected) 1f else 0.55f
     Box(
         modifier = modifier
+            .shadow(6.dp, shape)
             .background(bg, shape)
             .border(2.dp, color.copy(alpha = contentAlpha), shape)
             .clip(shape)
@@ -243,13 +242,30 @@ private fun OperatorCard(
     }
 }
 
-private fun operatorSubtitle(state: BusUiState, operator: Operator): String {
-    if (operator == Operator.TOKYU) return "バス停・路線のみ"
-    val count = state.busCounts[operator]
-    return "運行中 ${count?.toString() ?: "--"}台"
+private fun operatorSubtitle(): String = "バス停・路線"
+
+@Composable
+private fun OperatorSelector(
+    state: BusUiState,
+    onToggleOperator: (Operator) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Operator.values().forEach { op ->
+            OperatorCard(
+                operator = op,
+                selected = op in state.selectedOperators,
+                subtitle = operatorSubtitle(),
+                onClick = { onToggleOperator(op) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BusMapApp(viewModel: BusViewModel) {
     val state by viewModel.state.collectAsState()
@@ -257,37 +273,6 @@ fun BusMapApp(viewModel: BusViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
-        topBar = {
-            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-                TopAppBar(
-                    title = { Text("busmap") },
-                    actions = {
-                        IconButton(onClick = { viewModel.refresh() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "更新")
-                        }
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Default.Settings, contentDescription = "設定")
-                        }
-                    }
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Operator.values().forEach { op ->
-                        OperatorCard(
-                            operator = op,
-                            selected = op in state.selectedOperators,
-                            subtitle = operatorSubtitle(state, op),
-                            onClick = { viewModel.toggleOperator(op) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -312,31 +297,62 @@ fun BusMapApp(viewModel: BusViewModel) {
                     },
                     label = { Text("バス停") }
                 )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = { showSettings = true },
+                    icon = {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = null
+                        )
+                    },
+                    label = { Text("設定") }
+                )
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            StatusArea(state = state, onRetry = { viewModel.refresh() })
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (tab == 0) {
-                    MapTab(
+            if (tab == 0) {
+                MapTab(
+                    state = state,
+                    onBusSelected = { viewModel.onBusSelected(it) },
+                    onSelectStop = { viewModel.selectStop(it) },
+                    onStopRouteSelected = { viewModel.onStopRouteSelected(it) },
+                    onRouteSelected = { viewModel.onRouteSelected(it) },
+                    onToggleFavorite = { viewModel.toggleFavorite(it) },
+                    onMapFocusConsumed = { viewModel.consumeMapFocus() },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    OperatorSelector(
                         state = state,
-                        onBusSelected = { viewModel.onBusSelected(it) },
-                        onSelectStop = { viewModel.selectStop(it) },
-                        onStopRouteSelected = { viewModel.onStopRouteSelected(it) },
-                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                        onMapFocusConsumed = { viewModel.consumeMapFocus() },
-                        modifier = Modifier.fillMaxSize()
+                        onToggleOperator = { viewModel.toggleOperator(it) },
+                        modifier = Modifier.statusBarsPadding()
                     )
-                } else {
+                    StatusArea(state = state, onRetry = { viewModel.refresh() })
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(start = 12.dp, top = 12.dp, end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OperatorSelector(
+                            state = state,
+                            onToggleOperator = { viewModel.toggleOperator(it) }
+                        )
+                        StatusArea(state = state, onRetry = { viewModel.refresh() })
+                    }
                     StopsTab(
                         state = state,
                         onSelectStop = { viewModel.selectStop(it) },
@@ -344,8 +360,11 @@ fun BusMapApp(viewModel: BusViewModel) {
                             viewModel.showStopOnMap(it)
                             tab = 0
                         },
+                        onRouteSelected = { viewModel.onRouteSelected(it) },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     )
                 }
             }
@@ -359,19 +378,29 @@ fun BusMapApp(viewModel: BusViewModel) {
 
 @Composable
 private fun StatusArea(state: BusUiState, onRetry: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         if (state.loading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+            )
         }
         val error = state.error
         if (error != null) {
             Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.97f),
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -386,20 +415,40 @@ private fun StatusArea(state: BusUiState, onRetry: () -> Unit) {
             }
         }
         val updated = state.lastUpdatedEpochMs
-        if (updated != null) {
-            val label = remember(updated) {
-                SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(updated))
+        val label = remember(updated) {
+            if (updated != null) {
+                val time = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(updated))
+                "最終更新 $time"
+            } else {
+                "データを更新"
             }
-            Text(
-                text = "最終更新 $label",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-            )
+        }
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 4.dp,
+            modifier = Modifier.clickable(onClick = onRetry)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = "更新",
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
         }
     }
 }
-
 
 @Composable
 private fun SettingsDialog(onDismiss: () -> Unit) {

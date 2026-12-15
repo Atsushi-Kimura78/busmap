@@ -2,6 +2,7 @@ package jp.busmap.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -24,6 +27,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +49,7 @@ fun StopsTab(
     state: BusUiState,
     onSelectStop: (String?) -> Unit,
     onShowOnMap: (String) -> Unit,
+    onRouteSelected: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,6 +105,7 @@ fun StopsTab(
                     state = state,
                     isFavorite = state.favoritePoleIds.contains(selectedPole.id),
                     onToggleFavorite = { onToggleFavorite(selectedPole.id) },
+                    onRouteSelected = onRouteSelected,
                     onClose = { onSelectStop(null) }
                 )
             }
@@ -182,7 +188,7 @@ private fun StarButton(isFavorite: Boolean, onClick: () -> Unit) {
         Icon(
             Icons.Default.Star,
             contentDescription = if (isFavorite) "お気に入りから外す" else "お気に入りに追加",
-            tint = if (isFavorite) MaterialTheme.colorScheme.primary
+            tint = if (isFavorite) Color(0xFFF9A825)
             else MaterialTheme.colorScheme.outlineVariant
         )
     }
@@ -219,30 +225,31 @@ internal fun SelectedStopCard(
     state: BusUiState,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    onRouteSelected: (String) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 12.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(pole.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        pole.kana,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OperatorDot(pole.operator, 8.dp)
                         Text(
-                            pole.operator.labelJa,
-                            style = MaterialTheme.typography.labelSmall,
+                            "${pole.operator.labelJa}・${pole.kana}",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 6.dp)
                         )
                     }
@@ -252,10 +259,77 @@ internal fun SelectedStopCard(
                     Icon(Icons.Default.Close, contentDescription = "閉じる")
                 }
             }
-            val shape = state.routeShape
-            if (shape != null && (shape.originName != null || shape.destinationName != null)) {
+            val patterns = pole.patternIds
+                .distinct()
+                .mapNotNull { state.patternsById[it] }
+            if (patterns.isNotEmpty()) {
+                val baseLabels = patterns.associate { pattern ->
+                    val destination = pattern.poleIdsInOrder.lastOrNull()
+                        ?.let { state.polesById[it]?.title }
+                    pattern.id to pattern.title.ifBlank {
+                        destination?.let { "${it}行き" } ?: "路線"
+                    }
+                }
+                val labelCounts = baseLabels.values.groupingBy { it }.eachCount()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp, end = 12.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    patterns.forEach { pattern ->
+                        val baseLabel = baseLabels.getValue(pattern.id)
+                        val origin = pattern.poleIdsInOrder.firstOrNull()
+                            ?.let { state.polesById[it]?.title }
+                        val label = if ((labelCounts[baseLabel] ?: 0) > 1 && origin != null) {
+                            "$baseLabel（${origin}発）"
+                        } else {
+                            baseLabel
+                        }
+                        val selected = pattern.id == state.selectedPatternId
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) {
+                                pole.operator.uiColor()
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = if (selected) {
+                                Color.White
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) {
+                                    pole.operator.uiColor()
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier.clickable { onRouteSelected(pattern.id) }
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            val selectedPattern = patterns.firstOrNull { it.id == state.selectedPatternId }
+            val shape = state.routeShape?.takeIf { it.patternId == state.selectedPatternId }
+            val originName = shape?.originName ?: selectedPattern?.poleIdsInOrder?.firstOrNull()
+                ?.let { state.polesById[it]?.title }
+            val destinationName = shape?.destinationName
+                ?: selectedPattern?.poleIdsInOrder?.lastOrNull()
+                    ?.let { state.polesById[it]?.title }
+            if (originName != null || destinationName != null) {
                 Text(
-                    "路線 始 ${shape.originName ?: "?"} → 終 ${shape.destinationName ?: "?"}",
+                    "始 ${originName ?: "?"} → 終 ${destinationName ?: "?"}",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 4.dp, end = 12.dp)
                 )
@@ -310,30 +384,36 @@ internal fun SelectedStopCard(
                 )
             } else {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(end = 12.dp)
                 ) {
-                    state.approaching.forEach { item ->
-                        Column {
+                    state.approaching.take(3).forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 "あと${item.stopsAway}停・約${item.etaMinutes}分",
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleSmall,
+                                color = pole.operator.uiColor()
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OperatorDot(item.vehicle.operator, 8.dp)
-                                Text(
-                                    "${item.vehicle.operator.labelJa}  ${item.vehicle.note}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
-                            }
                             Text(
                                 "現在: ${item.currentStopTitle}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 12.dp)
                             )
                         }
+                    }
+                    if (state.approaching.size > 3) {
+                        Text(
+                            "他に${state.approaching.size - 3}台接近中",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
