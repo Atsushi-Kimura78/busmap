@@ -1,4 +1,4 @@
-package com.atsushi.busmap.data
+package jp.busmap.app.data
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
