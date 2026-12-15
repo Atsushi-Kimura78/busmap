@@ -49,3 +49,9 @@ data class RouteShape(
     val destinationName: String?,
     val points: List<LatLon>
 )
+
+data class Departure(
+    val time: String,
+    val destination: String?,
+    val calendar: String?
+)

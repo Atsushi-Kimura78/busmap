@@ -10,6 +10,7 @@ import com.atsushi.busmap.data.ApproachingBus
 import com.atsushi.busmap.data.BusRepository
 import com.atsushi.busmap.data.BusStopPole
 import com.atsushi.busmap.data.BusVehicle
+import com.atsushi.busmap.data.Departure
 import com.atsushi.busmap.data.Operator
 import com.atsushi.busmap.data.RoutePattern
 import com.atsushi.busmap.data.LatLon
@@ -38,6 +39,7 @@ data class BusUiState(
     /** Per-operator bus count regardless of selection; null = not loaded yet. */
     val busCounts: Map<Operator, Int?> = emptyMap(),
     val routeShape: RouteShape? = null,
+    val departures: List<Departure> = emptyList(),
     val mapFocusPoleId: String? = null,
     val mapFocusSeq: Int = 0
 )
@@ -61,6 +63,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private var selectedOps: Set<Operator> = Operator.values().toSet()
     private var selectedStopPoleId: String? = null
     private var routeShape: RouteShape? = null
+    private var departures: List<Departure> = emptyList()
     private var routeToken: Long = 0L
     private var mapFocusPoleId: String? = null
     private var mapFocusSeq: Int = 0
@@ -110,13 +113,63 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStop(poleId: String?) {
         selectedStopPoleId = poleId
-        if (poleId == null) clearRouteShape()
-        publish()
+        if (poleId == null) {
+            clearRouteShape()
+            departures = emptyList()
+            publish()
+        } else {
+            loadTimetable(poleId)
+            publish()
+        }
+    }
+
+    private fun loadTimetable(poleId: String) {
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
+        departures = emptyList()
+        val operator = pole.operator
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
+        if (operator == Operator.TOKYU && key == null) return
+        viewModelScope.launch {
+            try {
+                val all = repository.stopTimetable(operator, poleId, key)
+                val now = java.time.LocalTime.now()
+                val dow = java.time.LocalDate.now().dayOfWeek
+                fun calendarMatches(cal: String?): Boolean {
+                    if (cal == null) return true
+                    return when (dow) {
+                        java.time.DayOfWeek.SATURDAY -> cal.contains("Saturday") || cal.contains("Holiday")
+                        java.time.DayOfWeek.SUNDAY -> cal.contains("Holiday") || cal.contains("Sunday")
+                        else -> cal.contains("Weekday")
+                    }
+                }
+                val filtered = all.filter { calendarMatches(it.calendar) }
+                    .ifEmpty { all }
+                departures = filtered
+                    .mapNotNull { d ->
+                        val parts = d.time.split(":")
+                        val h = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+                        val m = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+                        val mins = (h % 24) * 60 + m
+                        val nowMins = now.hour * 60 + now.minute
+                        if (mins >= nowMins) mins to d else null
+                    }
+                    .sortedBy { it.first }
+                    .take(3)
+                    .map { it.second }
+                Log.d("busmap-odpt", "timetable ${operator.name} all=${all.size} next=${departures.map { it.time }}")
+                publish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("busmap-odpt", "timetable failed: ${e.message}")
+            }
+        }
     }
 
     /** Stop tap (e.g. Tokyu, no realtime buses): select stop and highlight its route like a bus tap. */
     fun onStopRouteSelected(poleId: String) {
         selectedStopPoleId = poleId
+        loadTimetable(poleId)
         val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] }
         val patternId = pole?.patternIds?.firstOrNull()
         val token = ++routeToken
@@ -237,6 +290,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             approaching = approaching,
             busCounts = counts,
             routeShape = routeShape,
+            departures = departures,
             mapFocusPoleId = focus,
             mapFocusSeq = mapFocusSeq
         )
