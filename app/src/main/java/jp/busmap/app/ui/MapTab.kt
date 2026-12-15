@@ -78,6 +78,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import jp.busmap.app.data.BusStopPole
 import jp.busmap.app.data.BusVehicle
 import jp.busmap.app.data.Operator
+import jp.busmap.app.data.visibleStops
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -867,14 +868,29 @@ fun MapTab(
 
     val addedFavImages = remember { mutableSetOf<String>() }
 
-    LaunchedEffect(styleReady, map, state.favoritePoleIds, state.polesById) {
+    LaunchedEffect(
+        styleReady,
+        map,
+        state.favoritePoleIds,
+        state.polesById,
+        state.selectedOperators,
+        state.selectedPatternId,
+        state.patternsById
+    ) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(FAV_SOURCE_ID) ?: return@LaunchedEffect
         val density = context.resources.displayMetrics.density
         val features = ArrayList<Feature>()
         val current = HashSet<String>()
+        val visiblePoleIds = visibleStops(
+            poles = state.polesById.values,
+            selectedOperators = state.selectedOperators,
+            selectedPatternId = state.selectedPatternId,
+            patternsById = state.patternsById
+        ).map { it.id }.toSet()
         for (poleId in state.favoritePoleIds) {
+            if (poleId !in visiblePoleIds) continue
             val pole = state.polesById[poleId] ?: continue
             val imageName = FAV_IMAGE_PREFIX + pole.id
             style.addImage(imageName, createFavoriteStopBitmap(pole.title, density))
@@ -892,12 +908,23 @@ fun MapTab(
         addedFavImages.addAll(current)
     }
 
-    LaunchedEffect(styleReady, map, state.polesById, state.selectedOperators) {
+    LaunchedEffect(
+        styleReady,
+        map,
+        state.polesById,
+        state.selectedOperators,
+        state.selectedPatternId,
+        state.patternsById
+    ) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
         val source = style.getSourceAs<GeoJsonSource>(STOPS_SOURCE_ID) ?: return@LaunchedEffect
-        val features = state.polesById.values
-            .filter { it.operator in state.selectedOperators }
+        val features = visibleStops(
+            poles = state.polesById.values,
+            selectedOperators = state.selectedOperators,
+            selectedPatternId = state.selectedPatternId,
+            patternsById = state.patternsById
+        )
             .map { pole ->
                 Feature.fromGeometry(Point.fromLngLat(pole.lon, pole.lat)).apply {
                     addStringProperty(PROP_POLE_ID, pole.id)

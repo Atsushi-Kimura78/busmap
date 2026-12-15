@@ -6,6 +6,7 @@ import jp.busmap.app.data.Operator
 import jp.busmap.app.data.RoutePattern
 import jp.busmap.app.data.computeApproaching
 import jp.busmap.app.data.visibleBuses
+import jp.busmap.app.data.visibleStops
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -121,6 +122,36 @@ class ApproachingTest {
         assertEquals(
             listOf("b1"),
             visibleBuses(buses, selectedPatternId = "pat1").map { it.id }
+        )
+    }
+
+    @Test
+    fun visibleStops_hidesStopsOutsideSelectedRoute() {
+        val routeStops = listOf(pole("A"), pole("B"))
+        val otherStop = pole("X").copy(patternIds = listOf("pat2"))
+        val tokyuStop = pole("T").copy(
+            operator = Operator.TOKYU,
+            patternIds = listOf("pat2")
+        )
+        val allStops = routeStops + otherStop + tokyuStop
+
+        assertEquals(
+            listOf("A", "B", "X"),
+            visibleStops(
+                poles = allStops,
+                selectedOperators = setOf(Operator.TOEI),
+                selectedPatternId = null,
+                patternsById = patterns
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("A", "B"),
+            visibleStops(
+                poles = allStops,
+                selectedOperators = setOf(Operator.TOEI, Operator.TOKYU),
+                selectedPatternId = "pat1",
+                patternsById = patterns
+            ).map { it.id }
         )
     }
 }
