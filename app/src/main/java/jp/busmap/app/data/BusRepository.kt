@@ -77,6 +77,57 @@ fun visibleStops(
     }
 }
 
+/**
+ * 時刻表を選択中の路線パターンだけに絞る。
+ * ODPTの時刻表は系統パターンIDではなく路線ID・方向IDで分類されることが多いため、
+ * その両方で照合し、IDが無い場合だけ行き先名で判定する。
+ */
+fun departuresForPattern(
+    departures: List<Departure>,
+    pattern: RoutePattern?,
+    destinationName: String?
+): List<Departure> {
+    if (pattern == null) return emptyList()
+    val patternRouteIds = pattern.routeIds.ifEmpty {
+        // 例: odpt.BusroutePattern:Toei.T01.8501.1 -> odpt.Busroute:Toei.T01
+        val body = pattern.id.substringAfter("odpt.BusroutePattern:", "")
+        val parts = body.split(".")
+        if (parts.size >= 2) listOf("odpt.Busroute:${parts[0]}.${parts[1]}") else emptyList()
+    }.toSet()
+    val patternDirectionIds = pattern.directionIds.toSet()
+    val destination = destinationName?.trim().orEmpty()
+
+    return departures.filter { departure ->
+        if (pattern.id in departure.patternIds) return@filter true
+
+        val routeMatches = departure.routeIds.any { it in patternRouteIds }
+        if (routeMatches) {
+            val directionMatches = patternDirectionIds.isEmpty() ||
+                departure.directionIds.isEmpty() ||
+                departure.directionIds.any { it in patternDirectionIds }
+            if (!directionMatches) return@filter false
+            // 方向IDで分けられない場合は、行き先が明らかに違う便を除く。
+            if (patternDirectionIds.isEmpty() || departure.directionIds.isEmpty()) {
+                val sign = departure.destination?.trim().orEmpty()
+                if (sign.isNotEmpty() && destination.isNotEmpty() &&
+                    sign != destination && !destination.contains(sign) && !sign.contains(destination)
+                ) {
+                    return@filter false
+                }
+            }
+            return@filter true
+        }
+
+        // 路線ID自体が無いデータだけ、行き先名で判定する。
+        if (departure.routeIds.isEmpty() && departure.patternIds.isEmpty()) {
+            val sign = departure.destination?.trim().orEmpty()
+            return@filter sign.isNotEmpty() && destination.isNotEmpty() &&
+                (sign == destination || destination.contains(sign) || sign.contains(destination))
+        }
+        false
+    }
+}
+
 private const val MAX_STOPS_AWAY = 30
 private const val MINUTES_PER_STOP = 2
 

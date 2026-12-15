@@ -29,7 +29,9 @@ data class RoutePattern(
     val id: String,
     val operator: Operator,
     val title: String,
-    val poleIdsInOrder: List<String>
+    val poleIdsInOrder: List<String>,
+    val routeIds: List<String> = emptyList(),
+    val directionIds: List<String> = emptyList()
 )
 
 data class ApproachingBus(
@@ -53,5 +55,8 @@ data class RouteShape(
 data class Departure(
     val time: String,
     val destination: String?,
-    val calendar: String?
+    val calendar: String?,
+    val routeIds: List<String> = emptyList(),
+    val directionIds: List<String> = emptyList(),
+    val patternIds: List<String> = emptyList()
 )

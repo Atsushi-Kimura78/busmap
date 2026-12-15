@@ -16,6 +16,7 @@ import jp.busmap.app.data.LatLon
 import jp.busmap.app.data.RouteShape
 import jp.busmap.app.data.SettingsStore
 import jp.busmap.app.data.computeApproaching
+import jp.busmap.app.data.departuresForPattern
 import jp.busmap.app.data.visibleBuses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -66,6 +67,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private var selectedPatternId: String? = null
     private var routeShape: RouteShape? = null
     private var departures: List<Departure> = emptyList()
+    private var allDepartures: List<Departure> = emptyList()
+    private var departuresPoleId: String? = null
     private var routeToken: Long = 0L
     private var timetableToken: Long = 0L
     private var mapFocusPoleId: String? = null
@@ -126,6 +129,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadTimetable(poleId: String) {
         val token = ++timetableToken
         departures = emptyList()
+        allDepartures = emptyList()
+        departuresPoleId = poleId
         val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
         val operator = pole.operator
         val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
@@ -133,37 +138,54 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val all = repository.stopTimetable(operator, poleId, key)
-                if (token != timetableToken) return@launch
-                val now = java.time.LocalTime.now()
-                val dow = java.time.LocalDate.now().dayOfWeek
-                fun calendarMatches(cal: String?): Boolean {
-                    if (cal == null) return true
-                    return when (dow) {
-                        java.time.DayOfWeek.SATURDAY -> cal.contains("Saturday") || cal.contains("Holiday")
-                        java.time.DayOfWeek.SUNDAY -> cal.contains("Holiday") || cal.contains("Sunday")
-                        else -> cal.contains("Weekday")
-                    }
-                }
-                val filtered = all.filter { calendarMatches(it.calendar) }
-                    .ifEmpty { all }
-                departures = filtered
-                    .mapNotNull { d ->
-                        val parts = d.time.split(":")
-                        val h = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
-                        val m = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
-                        val mins = (h % 24) * 60 + m
-                        val nowMins = now.hour * 60 + now.minute
-                        if (mins >= nowMins) mins to d else null
-                    }
-                    .sortedBy { it.first }
-                    .take(3)
-                    .map { it.second }
+                if (token != timetableToken || departuresPoleId != poleId) return@launch
+                allDepartures = all
+                updateDepartures()
                 publish()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
             }
         }
+    }
+
+    /** 取得済みのバス停時刻表から、選択路線の次の3件だけをカード用に作る。 */
+    private fun updateDepartures() {
+        val poleId = selectedStopPoleId
+        if (poleId == null || departuresPoleId != poleId) {
+            departures = emptyList()
+            return
+        }
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] }
+        val pattern = pole?.let { data.getValue(it.operator).patterns[selectedPatternId] }
+        val destinationName = pattern?.poleIdsInOrder?.lastOrNull()
+            ?.let { data.getValue(pattern.operator).poles[it]?.title }
+        val routeDepartures = departuresForPattern(allDepartures, pattern, destinationName)
+
+        val now = java.time.LocalTime.now()
+        val dow = java.time.LocalDate.now().dayOfWeek
+        fun calendarMatches(cal: String?): Boolean {
+            if (cal == null) return true
+            return when (dow) {
+                java.time.DayOfWeek.SATURDAY -> cal.contains("Saturday") || cal.contains("Holiday")
+                java.time.DayOfWeek.SUNDAY -> cal.contains("Holiday") || cal.contains("Sunday")
+                else -> cal.contains("Weekday")
+            }
+        }
+        val filtered = routeDepartures.filter { calendarMatches(it.calendar) }
+            .ifEmpty { routeDepartures }
+        departures = filtered
+            .mapNotNull { d ->
+                val parts = d.time.split(":")
+                val h = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+                val m = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+                val mins = (h % 24) * 60 + m
+                val nowMins = now.hour * 60 + now.minute
+                if (mins >= nowMins) mins to d else null
+            }
+            .sortedBy { it.first }
+            .take(3)
+            .map { it.second }
     }
 
     /**
@@ -186,7 +208,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
         selectedStopPoleId = poleId
-        if (reloadTimetable) loadTimetable(poleId)
 
         val availablePatternIds = pole.patternIds
             .distinct()
@@ -197,6 +218,12 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
         selectedPatternId = chosenPatternId
         routeShape = null
+        if (reloadTimetable) {
+            loadTimetable(poleId)
+        } else {
+            // 路線チップ切替時は再取得せず、取得済み時刻表を選択路線で絞り直す。
+            updateDepartures()
+        }
         val token = ++routeToken
         publish()
 
@@ -256,6 +283,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         selectedStopPoleId = null
         selectedPatternId = null
         departures = emptyList()
+        allDepartures = emptyList()
+        departuresPoleId = null
         timetableToken++
         clearRouteShape()
     }
@@ -296,6 +325,8 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             selectedPatternId = null
             routeShape = null
             departures = emptyList()
+            allDepartures = emptyList()
+            departuresPoleId = null
         }
         val selectedPole = stop?.let { poles[it] }
         val pattern = selectedPatternId?.takeIf {

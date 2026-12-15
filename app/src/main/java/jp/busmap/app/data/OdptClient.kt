@@ -115,6 +115,24 @@ private fun JSONObject.strOrNull(key: String): String? {
 
 private fun JSONObject.strOrEmpty(key: String): String = strOrNull(key) ?: ""
 
+/** ODPTでは同じ項目が文字列の場合と配列の場合があるため、どちらも読む。 */
+private fun JSONObject.stringsOrEmpty(vararg keys: String): List<String> {
+    val out = LinkedHashSet<String>()
+    for (key in keys) {
+        if (!has(key) || isNull(key)) continue
+        val array = optJSONArray(key)
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                if (array.isNull(i)) continue
+                array.optString(i, "").takeIf { it.isNotEmpty() }?.let(out::add)
+            }
+        } else {
+            strOrNull(key)?.let(out::add)
+        }
+    }
+    return out.toList()
+}
+
 private fun JSONObject.titleJa(): String =
     strOrNull("dc:title") ?: optJSONObject("title")?.strOrNull("ja") ?: strOrEmpty("title")
 
@@ -195,7 +213,9 @@ fun parsePatterns(json: String, operator: Operator): List<RoutePattern> {
                 id = id,
                 operator = operator,
                 title = o.strOrEmpty("dc:title"),
-                poleIdsInOrder = poleIds
+                poleIdsInOrder = poleIds,
+                routeIds = o.stringsOrEmpty("odpt:busroute"),
+                directionIds = o.stringsOrEmpty("odpt:busDirection", "odpt:direction")
             )
         )
     }
@@ -248,18 +268,42 @@ fun parseStopTimetable(json: String): List<Departure> {
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         val calendar = o.strOrNull("odpt:calendar")
+        // 東急では路線・方向が時刻表レコード側に配列で入る。
+        val routeIds = o.stringsOrEmpty("odpt:busroute")
+        val directionIds = o.stringsOrEmpty("odpt:busDirection", "odpt:direction")
+        val patternIds = o.stringsOrEmpty("odpt:busroutePattern")
         val objects = o.optJSONArray("odpt:busstopPoleTimetableObject")
             ?: o.optJSONArray("odpt:busTimetableObject")
         if (objects == null) {
             o.strOrNull("odpt:departureTime")?.let {
-                out.add(Departure(it, o.strOrNull("odpt:destinationSign"), calendar))
+                out.add(
+                    Departure(
+                        time = it,
+                        destination = o.strOrNull("odpt:destinationSign"),
+                        calendar = calendar,
+                        routeIds = routeIds,
+                        directionIds = directionIds,
+                        patternIds = patternIds
+                    )
+                )
             }
             continue
         }
         for (j in 0 until objects.length()) {
             val e = objects.optJSONObject(j) ?: continue
             val time = e.strOrNull("odpt:departureTime") ?: continue
-            out.add(Departure(time, e.strOrNull("odpt:destinationSign"), calendar))
+            out.add(
+                Departure(
+                    time = time,
+                    destination = e.strOrNull("odpt:destinationSign"),
+                    calendar = calendar,
+                    routeIds = (routeIds + e.stringsOrEmpty("odpt:busroute")).distinct(),
+                    directionIds = (
+                        directionIds + e.stringsOrEmpty("odpt:busDirection", "odpt:direction")
+                        ).distinct(),
+                    patternIds = (patternIds + e.stringsOrEmpty("odpt:busroutePattern")).distinct()
+                )
+            )
         }
     }
     return out

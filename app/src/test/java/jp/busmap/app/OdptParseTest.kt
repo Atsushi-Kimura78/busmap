@@ -5,6 +5,7 @@ import jp.busmap.app.data.parseBuses
 import jp.busmap.app.data.parsePatterns
 import jp.busmap.app.data.parsePoles
 import jp.busmap.app.data.parseRouteShape
+import jp.busmap.app.data.parseStopTimetable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -175,5 +176,30 @@ class OdptParseTest {
         assertEquals("A", shape.originName)
         assertEquals("B", shape.destinationName)
         assertEquals(Operator.TOKYU, shape.operator)
+    }
+
+    @Test
+    fun parseStopTimetable_readsRouteAndDirectionArrays() {
+        val json = """
+            [
+              {
+                "odpt:calendar": "odpt.Calendar:Weekday",
+                "odpt:busroute": ["odpt.Busroute:TokyuBus.RouteA"],
+                "odpt:busDirection": ["odpt.BusDirection:TokyuBus.RouteA.Outbound"],
+                "odpt:busstopPoleTimetableObject": [
+                  {"odpt:departureTime": "10:00", "odpt:destinationSign": "終点"}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val departures = parseStopTimetable(json)
+
+        assertEquals(1, departures.size)
+        assertEquals(listOf("odpt.Busroute:TokyuBus.RouteA"), departures[0].routeIds)
+        assertEquals(
+            listOf("odpt.BusDirection:TokyuBus.RouteA.Outbound"),
+            departures[0].directionIds
+        )
     }
 }

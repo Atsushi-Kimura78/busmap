@@ -2,9 +2,11 @@ package jp.busmap.app
 
 import jp.busmap.app.data.BusStopPole
 import jp.busmap.app.data.BusVehicle
+import jp.busmap.app.data.Departure
 import jp.busmap.app.data.Operator
 import jp.busmap.app.data.RoutePattern
 import jp.busmap.app.data.computeApproaching
+import jp.busmap.app.data.departuresForPattern
 import jp.busmap.app.data.visibleBuses
 import jp.busmap.app.data.visibleStops
 import org.junit.Assert.assertEquals
@@ -152,6 +154,40 @@ class ApproachingTest {
                 selectedPatternId = "pat1",
                 patternsById = patterns
             ).map { it.id }
+        )
+    }
+
+    @Test
+    fun departuresForPattern_keepsOnlySelectedRouteAndDirection() {
+        val selected = RoutePattern(
+            id = "odpt.BusroutePattern:TokyuBus.RouteA.1.1",
+            operator = Operator.TOKYU,
+            title = "A系統 終点行",
+            poleIdsInOrder = poleIds,
+            routeIds = listOf("odpt.Busroute:TokyuBus.RouteA"),
+            directionIds = listOf("odpt.BusDirection:TokyuBus.RouteA.Outbound")
+        )
+        val departures = listOf(
+            Departure(
+                "10:00", "終点", null,
+                routeIds = listOf("odpt.Busroute:TokyuBus.RouteA"),
+                directionIds = listOf("odpt.BusDirection:TokyuBus.RouteA.Outbound")
+            ),
+            Departure(
+                "10:05", "始点", null,
+                routeIds = listOf("odpt.Busroute:TokyuBus.RouteA"),
+                directionIds = listOf("odpt.BusDirection:TokyuBus.RouteA.Inbound")
+            ),
+            Departure(
+                "10:10", "終点", null,
+                routeIds = listOf("odpt.Busroute:TokyuBus.RouteB"),
+                directionIds = listOf("odpt.BusDirection:TokyuBus.RouteA.Outbound")
+            )
+        )
+
+        assertEquals(
+            listOf("10:00"),
+            departuresForPattern(departures, selected, "終点").map { it.time }
         )
     }
 }
