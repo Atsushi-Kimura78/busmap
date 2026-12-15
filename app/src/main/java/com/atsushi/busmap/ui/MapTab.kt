@@ -427,12 +427,14 @@ fun MapTab(
     state: BusUiState,
     onBusSelected: (BusVehicle?) -> Unit,
     onSelectStop: (String?) -> Unit,
+    onStopRouteSelected: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onMapFocusConsumed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val currentOnSelectStop by rememberUpdatedState(onSelectStop)
+    val currentOnStopRouteSelected by rememberUpdatedState(onStopRouteSelected)
     val lifecycleOwner = LocalLifecycleOwner.current
     val mapView = remember { MapView(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -638,7 +640,15 @@ fun MapTab(
                 }
                 if (starPoleId != null) {
                     selectedIds = emptyList()
-                    currentOnSelectStop(starPoleId)
+                    currentOnStopRouteSelected(starPoleId)
+                    return@addOnMapClickListener true
+                }
+                val stopPoleId = m.queryRenderedFeatures(starRect, TOKYU_STOPS_LAYER_ID).firstNotNullOfOrNull {
+                    if (it.hasProperty(PROP_POLE_ID)) it.getStringProperty(PROP_POLE_ID) else null
+                }
+                if (stopPoleId != null) {
+                    selectedIds = emptyList()
+                    currentOnStopRouteSelected(stopPoleId)
                     return@addOnMapClickListener true
                 }
                 val pad = 24f

@@ -252,6 +252,14 @@ internal fun SelectedStopCard(
                     Icon(Icons.Default.Close, contentDescription = "閉じる")
                 }
             }
+            val shape = state.routeShape
+            if (shape != null && (shape.originName != null || shape.destinationName != null)) {
+                Text(
+                    "路線 始 ${shape.originName ?: "?"} → 終 ${shape.destinationName ?: "?"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 4.dp, end = 12.dp)
+                )
+            }
             Text(
                 "接近中のバス",
                 style = MaterialTheme.typography.titleSmall,

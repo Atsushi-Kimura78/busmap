@@ -292,6 +292,7 @@ fun BusMapApp(viewModel: BusViewModel) {
                         state = state,
                         onBusSelected = { viewModel.onBusSelected(it) },
                         onSelectStop = { viewModel.selectStop(it) },
+                        onStopRouteSelected = { viewModel.onStopRouteSelected(it) },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onMapFocusConsumed = { viewModel.consumeMapFocus() },
                         modifier = Modifier.fillMaxSize()

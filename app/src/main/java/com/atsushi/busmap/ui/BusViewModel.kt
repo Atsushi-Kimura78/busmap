@@ -109,7 +109,36 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStop(poleId: String?) {
         selectedStopPoleId = poleId
+        if (poleId == null) clearRouteShape()
         publish()
+    }
+
+    /** Stop tap (e.g. Tokyu, no realtime buses): select stop and highlight its route like a bus tap. */
+    fun onStopRouteSelected(poleId: String) {
+        selectedStopPoleId = poleId
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] }
+        val patternId = pole?.patternIds?.firstOrNull()
+        val token = ++routeToken
+        routeShape = null
+        publish()
+        if (pole == null || patternId == null) return
+        val operator = pole.operator
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
+        if (operator == Operator.TOKYU && key == null) return
+        viewModelScope.launch {
+            try {
+                val shape = repository.routeShape(operator, patternId, key)
+                Log.d("busmap-odpt", "stop route shape ${operator.name} pattern=$patternId points=${shape?.points?.size}")
+                if (token == routeToken && shape != null) {
+                    routeShape = shape
+                    publish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("busmap-odpt", "stop route shape failed: ${e.message}")
+            }
+        }
     }
 
     fun showStopOnMap(poleId: String) {
