@@ -156,10 +156,10 @@ private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 // Rendered dp ~= bitmapPx * iconSize / density => 130 * 0.42 / 2.75 ~= 20dp on a Pixel 9a.
 private const val BADGE_ICON_SIZE = 0.42f
 
-// 案A: バスは横長・色ベタで大きく、バス停は縦長の白い標識で小さくする。
-// Pixel 9a (density 2.75) でバス約32x23dp、バス停約20x28dp。
-private const val BUS_ICON_SIZE = 0.52f
-private const val STOP_ICON_SIZE = 0.56f
+// バスは横長・色ベタ、バス停は前の丸バッジ型に戻す。
+// Pixel 9a (density 2.75) でバス約35x25dp、バス停バッジ約24dp。
+private const val BUS_ICON_SIZE = 0.58f
+private const val STOP_ICON_SIZE = 0.51f
 private const val BADGE_CANVAS = 144
 private const val BADGE_CX = 72f
 private const val BADGE_CY = 70f
@@ -265,45 +265,46 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
     return bmp
 }
 
-// 案A: 白い四角標識に「停」とポール。バスの横長・色ベタと形で区別する。
+// Bus-stop sign: round BUS sign on top, timetable board below, in a white badge.
 private fun createBusStopBitmap(bandColor: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(96, 136, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-
-    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    drawBadge(c, bandColor)
+    val signColor = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x44000000
+        color = bandColor
     }
-    c.drawRoundRect(RectF(10f, 10f, 90f, 90f), 12f, 12f, shadow)
-
-    val pole = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xFF546E7A.toInt()
-    }
-    c.drawRect(RectF(45f, 84f, 51f, 132f), pole)
-
-    val sign = RectF(8f, 6f, 88f, 86f)
     val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFFFFFFFF.toInt()
     }
-    c.drawRoundRect(sign, 12f, 12f, white)
-
-    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = bandColor
-        strokeWidth = 8f
+    val gray = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF757575.toInt()
     }
-    c.drawRoundRect(sign, 12f, 12f, border)
-
+    // round sign with white band (kept clear of the badge top)
+    c.save()
+    val clip = Path().apply { addCircle(BADGE_CX, 50f, 20f, Path.Direction.CW) }
+    c.clipPath(clip)
+    c.drawCircle(BADGE_CX, 50f, 20f, signColor)
+    c.drawRect(RectF(BADGE_CX - 20f, 42f, BADGE_CX + 20f, 58f), white)
+    c.restore()
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = bandColor
-        textSize = 54f
+        color = 0xFF37474F.toInt()
+        textSize = 14f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
     val fm = text.fontMetrics
-    c.drawText("停", 48f, 46f - (fm.ascent + fm.descent) / 2f, text)
+    c.drawText("BUS", BADGE_CX, 50f - (fm.ascent + fm.descent) / 2f, text)
+    c.drawRect(RectF(BADGE_CX - 2.5f, 69f, BADGE_CX + 2.5f, 75f), gray)
+    // timetable board
+    c.drawRoundRect(RectF(BADGE_CX - 17f, 75f, BADGE_CX + 17f, 109f), 3f, 3f, gray)
+    c.drawRect(RectF(BADGE_CX - 13f, 79f, BADGE_CX + 13f, 105f), white)
+    for (i in 0 until 3) {
+        val y = 84f + i * 6f
+        c.drawRoundRect(RectF(BADGE_CX - 9f, y, BADGE_CX + 9f, y + 3f), 1.5f, 1.5f, gray)
+    }
     return bmp
 }
 
@@ -582,7 +583,6 @@ fun MapTab(
                     SymbolLayer(STOPS_LAYER_ID, STOPS_SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(stopIconExpr),
                         PropertyFactory.iconSize(STOP_ICON_SIZE),
-                        PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
                     )
@@ -614,7 +614,7 @@ fun MapTab(
                     Expression.stop(Operator.TOEI.name, toeiExpr),
                     Expression.stop(Operator.TOKYU.name, tokyuExpr)
                 )
-                // 案A: バスはバス停より大きい横長マーカーにする。
+                // バスは横長の色ベタマーカーにする。
                 style.addLayer(
                     SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(iconExpr),
