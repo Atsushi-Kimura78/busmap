@@ -270,7 +270,7 @@ private fun createBusBitmap(bandColor: Int): Bitmap {
     return bmp
 }
 
-// Red bus-stop sign: white badge with red ring, sign board on a pole.
+// Red bus-stop sign: round BUS sign on top, timetable board below.
 private fun createBusStopBitmap(bandColor: Int): Bitmap {
     val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
@@ -283,19 +283,34 @@ private fun createBusStopBitmap(bandColor: Int): Bitmap {
         style = Paint.Style.FILL
         color = 0xFFFFFFFF.toInt()
     }
-    // pole
-    c.drawRoundRect(RectF(BADGE_CX - 4f, 62f, BADGE_CX + 4f, 112f), 4f, 4f, red)
-    // sign board
-    c.drawRoundRect(RectF(BADGE_CX - 34f, 26f, BADGE_CX + 34f, 68f), 8f, 8f, red)
-    c.drawRoundRect(RectF(BADGE_CX - 27f, 33f, BADGE_CX + 27f, 61f), 5f, 5f, white)
+    val gray = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF757575.toInt()
+    }
+    // round sign with white band
+    c.save()
+    val clip = android.graphics.Path().apply { addCircle(BADGE_CX, 40f, 27f, android.graphics.Path.Direction.CW) }
+    c.clipPath(clip)
+    c.drawCircle(BADGE_CX, 40f, 27f, red)
+    c.drawRect(RectF(BADGE_CX - 27f, 29f, BADGE_CX + 27f, 51f), white)
+    c.restore()
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = bandColor
-        textSize = 30f
+        color = 0xFF37474F.toInt()
+        textSize = 19f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
     val fm = text.fontMetrics
-    c.drawText("停", BADGE_CX, 47f - (fm.ascent + fm.descent) / 2f, text)
+    c.drawText("BUS", BADGE_CX, 40f - (fm.ascent + fm.descent) / 2f, text)
+    // pole to timetable board
+    c.drawRect(RectF(BADGE_CX - 3f, 66f, BADGE_CX + 3f, 74f), gray)
+    // timetable board
+    c.drawRoundRect(RectF(BADGE_CX - 20f, 74f, BADGE_CX + 20f, 112f), 3f, 3f, gray)
+    c.drawRect(RectF(BADGE_CX - 16f, 78f, BADGE_CX + 16f, 108f), white)
+    for (i in 0 until 4) {
+        val y = 84f + i * 7f
+        c.drawRoundRect(RectF(BADGE_CX - 11f, y, BADGE_CX + 11f, y + 3.5f), 1.75f, 1.75f, gray)
+    }
     return bmp
 }
 
