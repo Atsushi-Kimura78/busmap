@@ -336,7 +336,7 @@ internal fun SelectedStopCard(
             }
             if (state.departures.isNotEmpty()) {
                 Text(
-                    "次の発車（時刻表）",
+                    "このバス停の次の発車（時刻表）",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
@@ -356,14 +356,14 @@ internal fun SelectedStopCard(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            if (diff >= 0) "あと${diff}分" else "",
+                            if (diff >= 0) "時刻表ではあと${diff}分" else "",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
                 Text(
-                    "※時刻表ベース。遅延は反映されません",
+                    "※時刻表ベース。遅延・運休は反映されません",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 12.dp)
