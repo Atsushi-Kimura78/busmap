@@ -571,7 +571,7 @@ fun MapTab(
                         PropertyFactory.iconSize(BADGE_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
-                    ).apply { minZoom = 13f }
+                    )
                 )
 
                 // Selected stop highlight (above the bus layer, below favorite stars)
