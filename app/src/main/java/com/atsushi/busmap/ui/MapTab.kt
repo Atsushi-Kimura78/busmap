@@ -287,29 +287,28 @@ private fun createBusStopBitmap(bandColor: Int): Bitmap {
         style = Paint.Style.FILL
         color = 0xFF757575.toInt()
     }
-    // round sign with white band
+    // round sign with white band (kept clear of the badge top)
     c.save()
-    val clip = android.graphics.Path().apply { addCircle(BADGE_CX, 40f, 27f, android.graphics.Path.Direction.CW) }
+    val clip = android.graphics.Path().apply { addCircle(BADGE_CX, 50f, 20f, android.graphics.Path.Direction.CW) }
     c.clipPath(clip)
-    c.drawCircle(BADGE_CX, 40f, 27f, red)
-    c.drawRect(RectF(BADGE_CX - 27f, 29f, BADGE_CX + 27f, 51f), white)
+    c.drawCircle(BADGE_CX, 50f, 20f, red)
+    c.drawRect(RectF(BADGE_CX - 20f, 42f, BADGE_CX + 20f, 58f), white)
     c.restore()
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF37474F.toInt()
-        textSize = 19f
+        textSize = 14f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
     val fm = text.fontMetrics
-    c.drawText("BUS", BADGE_CX, 40f - (fm.ascent + fm.descent) / 2f, text)
-    // pole to timetable board
-    c.drawRect(RectF(BADGE_CX - 3f, 66f, BADGE_CX + 3f, 74f), gray)
+    c.drawText("BUS", BADGE_CX, 50f - (fm.ascent + fm.descent) / 2f, text)
+    c.drawRect(RectF(BADGE_CX - 2.5f, 69f, BADGE_CX + 2.5f, 75f), gray)
     // timetable board
-    c.drawRoundRect(RectF(BADGE_CX - 20f, 74f, BADGE_CX + 20f, 112f), 3f, 3f, gray)
-    c.drawRect(RectF(BADGE_CX - 16f, 78f, BADGE_CX + 16f, 108f), white)
-    for (i in 0 until 4) {
-        val y = 84f + i * 7f
-        c.drawRoundRect(RectF(BADGE_CX - 11f, y, BADGE_CX + 11f, y + 3.5f), 1.75f, 1.75f, gray)
+    c.drawRoundRect(RectF(BADGE_CX - 17f, 75f, BADGE_CX + 17f, 109f), 3f, 3f, gray)
+    c.drawRect(RectF(BADGE_CX - 13f, 79f, BADGE_CX + 13f, 105f), white)
+    for (i in 0 until 3) {
+        val y = 84f + i * 6f
+        c.drawRoundRect(RectF(BADGE_CX - 9f, y, BADGE_CX + 9f, y + 3f), 1.5f, 1.5f, gray)
     }
     return bmp
 }
