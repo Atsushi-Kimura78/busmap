@@ -58,6 +58,25 @@ fun visibleBuses(
     return buses.filter { it.patternId == selectedPatternId }
 }
 
+/**
+ * 路線未選択時は選択中の事業者のバス停をすべて表示する。
+ * 路線選択時は、その路線を通るバス停だけを残し、それ以外は地図から消す。
+ */
+fun visibleStops(
+    poles: Collection<BusStopPole>,
+    selectedOperators: Set<Operator>,
+    selectedPatternId: String?,
+    patternsById: Map<String, RoutePattern>
+): List<BusStopPole> {
+    val operatorStops = poles.filter { it.operator in selectedOperators }
+    if (selectedPatternId == null) return operatorStops
+
+    val routePoleIds = patternsById[selectedPatternId]?.poleIdsInOrder?.toSet().orEmpty()
+    return operatorStops.filter { pole ->
+        pole.id in routePoleIds || selectedPatternId in pole.patternIds
+    }
+}
+
 private const val MAX_STOPS_AWAY = 30
 private const val MINUTES_PER_STOP = 2
 
