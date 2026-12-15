@@ -566,12 +566,12 @@ fun MapTab(
                     GeoJsonSource(TOKYU_STOPS_SOURCE_ID, FeatureCollection.fromFeatures(emptyList<Feature>()))
                 )
                 style.addLayer(
-                    CircleLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
-                        PropertyFactory.circleRadius(5f),
-                        PropertyFactory.circleColor("#D32F2F"),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"),
-                        PropertyFactory.circleStrokeWidth(1.5f)
-                    ).apply { minZoom = 11f }
+                    SymbolLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
+                        PropertyFactory.iconImage(IMG_BUS_TOKYU_R),
+                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    ).apply { minZoom = 13f }
                 )
 
                 // Selected stop highlight (above the bus layer, below favorite stars)
