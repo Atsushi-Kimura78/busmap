@@ -126,12 +126,17 @@ private const val IMG_BUS_TOKYU_L = "bus-tokyu-l"
 private const val IMG_ME_PERSON = "my-location-person"
 private const val IMG_ROUTE_START = "route-start"
 private const val IMG_ROUTE_END = "route-end"
+private const val IMG_ROUTE_ARROW = "route-arrow"
 
 private const val ROUTE_LINE_SOURCE_ID = "route-line"
 private const val ROUTE_PINS_SOURCE_ID = "route-pins"
 private const val ROUTE_CASING_LAYER_ID = "route-line-casing"
 private const val ROUTE_LINE_LAYER_ID = "route-line-layer"
 private const val ROUTE_PINS_LAYER_ID = "route-pins-layer"
+private const val ROUTE_ARROWS_LAYER_ID = "route-arrows-layer"
+private const val PROP_SEGMENT = "segment"
+private const val SEGMENT_PAST = "past"
+private const val SEGMENT_UPCOMING = "upcoming"
 private const val ROUTE_PIN_ICON_SIZE = 0.62f
 
 private const val ME_DOT_SOURCE_ID = "my-location-dot"
@@ -341,6 +346,27 @@ private fun createRoutePinBitmap(fillColor: Int, label: String): Bitmap {
     return bmp
 }
 
+// White chevron placed along the upcoming route line; MapLibre rotates it
+// to the line direction, so it is drawn pointing right.
+private fun createRouteArrowBitmap(): Bitmap {
+    val bmp = Bitmap.createBitmap(56, 56, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = 11f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    val path = Path().apply {
+        moveTo(16f, 10f)
+        lineTo(40f, 28f)
+        lineTo(16f, 46f)
+    }
+    c.drawPath(path, paint)
+    return bmp
+}
+
 // Full-body pictogram drawn in a 48x72 coordinate space.
 private fun drawPersonIcon(c: Canvas) {
     val headCx = 24f
@@ -529,10 +555,30 @@ fun MapTab(
                 )
                 style.addImage(IMG_ROUTE_START, createRoutePinBitmap(0xFF2E9E4F.toInt(), "始"))
                 style.addImage(IMG_ROUTE_END, createRoutePinBitmap(0xFFD32F2F.toInt(), "終"))
+                style.addImage(IMG_ROUTE_ARROW, createRouteArrowBitmap())
+                val segmentOpacityExpr = Expression.match(
+                    Expression.get(PROP_SEGMENT),
+                    Expression.literal(1f),
+                    Expression.stop(SEGMENT_PAST, Expression.literal(0.28f)),
+                    Expression.stop(SEGMENT_UPCOMING, Expression.literal(1f))
+                )
+                val segmentWidthExpr = Expression.match(
+                    Expression.get(PROP_SEGMENT),
+                    Expression.literal(7f),
+                    Expression.stop(SEGMENT_PAST, Expression.literal(5f)),
+                    Expression.stop(SEGMENT_UPCOMING, Expression.literal(7f))
+                )
+                val casingWidthExpr = Expression.match(
+                    Expression.get(PROP_SEGMENT),
+                    Expression.literal(11f),
+                    Expression.stop(SEGMENT_PAST, Expression.literal(8f)),
+                    Expression.stop(SEGMENT_UPCOMING, Expression.literal(11f))
+                )
                 style.addLayer(
                     LineLayer(ROUTE_CASING_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
                         PropertyFactory.lineColor(0xFFFFFFFF.toInt()),
-                        PropertyFactory.lineWidth(10f),
+                        PropertyFactory.lineWidth(casingWidthExpr),
+                        PropertyFactory.lineOpacity(segmentOpacityExpr),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
                     )
@@ -546,9 +592,23 @@ fun MapTab(
                 style.addLayer(
                     LineLayer(ROUTE_LINE_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
                         PropertyFactory.lineColor(routeColorExpr),
-                        PropertyFactory.lineWidth(6f),
+                        PropertyFactory.lineWidth(segmentWidthExpr),
+                        PropertyFactory.lineOpacity(segmentOpacityExpr),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+                    )
+                )
+                // Direction arrows only on the part after the selected stop.
+                style.addLayer(
+                    SymbolLayer(ROUTE_ARROWS_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
+                        PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                        PropertyFactory.symbolSpacing(90f),
+                        PropertyFactory.iconImage(IMG_ROUTE_ARROW),
+                        PropertyFactory.iconSize(0.55f),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true)
+                    ).withFilter(
+                        Expression.eq(Expression.get(PROP_SEGMENT), Expression.literal(SEGMENT_UPCOMING))
                     )
                 )
                 val pinIconExpr = Expression.match(
@@ -810,7 +870,14 @@ fun MapTab(
         source.setGeoJson(buildFeatures(state.buses, state.polesById))
     }
 
-    LaunchedEffect(styleReady, map, state.routeShape) {
+    LaunchedEffect(
+        styleReady,
+        map,
+        state.routeShape,
+        state.selectedStopPoleId,
+        state.patternsById,
+        state.polesById
+    ) {
         if (!styleReady) return@LaunchedEffect
         val style = map?.style ?: return@LaunchedEffect
         val lineSource = style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SOURCE_ID) ?: return@LaunchedEffect
@@ -823,9 +890,35 @@ fun MapTab(
             return@LaunchedEffect
         }
         val pts = shape.points.map { Point.fromLngLat(it.lon, it.lat) }
-        val lineFeature = Feature.fromGeometry(LineString.fromLngLats(pts))
-        lineFeature.addStringProperty(PROP_OPERATOR, shape.operator.name)
-        lineSource.setGeoJson(FeatureCollection.fromFeatures(listOf(lineFeature)))
+        // Split at the selected stop: before it faint, from it onward strong.
+        // Fallback shapes have one point per stop; road shapes use the nearest point.
+        val pattern = state.patternsById[shape.patternId]
+        val selectedPole = state.selectedStopPoleId?.let { state.polesById[it] }
+        val selectedIndex = if (pattern != null && state.selectedStopPoleId != null) {
+            pattern.poleIdsInOrder.indexOf(state.selectedStopPoleId)
+        } else {
+            -1
+        }
+        val splitIndex = when {
+            selectedPole == null || selectedIndex < 0 -> 0
+            pts.size == pattern?.poleIdsInOrder?.size -> selectedIndex.coerceIn(0, pts.lastIndex)
+            else -> shape.points.indices.minByOrNull { i ->
+                val dLat = shape.points[i].lat - selectedPole.lat
+                val dLon = shape.points[i].lon - selectedPole.lon
+                dLat * dLat + dLon * dLon
+            } ?: 0
+        }
+        val lineFeatures = ArrayList<Feature>()
+        fun addSegment(points: List<Point>, segment: String) {
+            if (points.size < 2) return
+            val feature = Feature.fromGeometry(LineString.fromLngLats(points))
+            feature.addStringProperty(PROP_OPERATOR, shape.operator.name)
+            feature.addStringProperty(PROP_SEGMENT, segment)
+            lineFeatures.add(feature)
+        }
+        addSegment(pts.subList(0, splitIndex + 1), SEGMENT_PAST)
+        addSegment(pts.subList(splitIndex, pts.size), SEGMENT_UPCOMING)
+        lineSource.setGeoJson(FeatureCollection.fromFeatures(lineFeatures))
 
         val startFeature = Feature.fromGeometry(pts.first())
         startFeature.addStringProperty(PROP_KIND, "start")
