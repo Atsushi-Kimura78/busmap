@@ -1,22 +1,22 @@
-package com.atsushi.busmap.ui
+package jp.busmap.app.ui
 
 import android.util.Log
-import com.atsushi.busmap.BuildConfig
+import jp.busmap.app.BuildConfig
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.atsushi.busmap.data.ApproachingBus
-import com.atsushi.busmap.data.BusRepository
-import com.atsushi.busmap.data.BusStopPole
-import com.atsushi.busmap.data.BusVehicle
-import com.atsushi.busmap.data.Departure
-import com.atsushi.busmap.data.Operator
-import com.atsushi.busmap.data.RoutePattern
-import com.atsushi.busmap.data.LatLon
-import com.atsushi.busmap.data.RouteShape
-import com.atsushi.busmap.data.SettingsStore
-import com.atsushi.busmap.data.computeApproaching
+import jp.busmap.app.data.ApproachingBus
+import jp.busmap.app.data.BusRepository
+import jp.busmap.app.data.BusStopPole
+import jp.busmap.app.data.BusVehicle
+import jp.busmap.app.data.Departure
+import jp.busmap.app.data.Operator
+import jp.busmap.app.data.RoutePattern
+import jp.busmap.app.data.LatLon
+import jp.busmap.app.data.RouteShape
+import jp.busmap.app.data.SettingsStore
+import jp.busmap.app.data.computeApproaching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

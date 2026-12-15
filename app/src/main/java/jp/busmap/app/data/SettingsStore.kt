@@ -1,4 +1,4 @@
-package com.atsushi.busmap.data
+package jp.busmap.app.data
 
 import android.content.Context
 import android.content.SharedPreferences

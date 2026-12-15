@@ -12,11 +12,11 @@ plugins {
 }
 
 android {
-    namespace = "com.atsushi.busmap"
+    namespace = "jp.busmap.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.atsushi.busmap"
+        applicationId = "jp.busmap.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

@@ -1,4 +1,4 @@
-package com.atsushi.busmap.ui
+package jp.busmap.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -36,7 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.atsushi.busmap.data.BusStopPole
+import jp.busmap.app.data.BusStopPole
 
 private const val MAX_RESULTS = 100
 

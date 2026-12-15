@@ -1,4 +1,4 @@
-package com.atsushi.busmap.ui
+package jp.busmap.app.ui
 
 import android.util.Log
 
@@ -75,9 +75,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.atsushi.busmap.data.BusStopPole
-import com.atsushi.busmap.data.BusVehicle
-import com.atsushi.busmap.data.Operator
+import jp.busmap.app.data.BusStopPole
+import jp.busmap.app.data.BusVehicle
+import jp.busmap.app.data.Operator
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult

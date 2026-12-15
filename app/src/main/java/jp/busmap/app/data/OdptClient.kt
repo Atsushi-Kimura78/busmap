@@ -1,4 +1,4 @@
-package com.atsushi.busmap.data
+package jp.busmap.app.data
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
