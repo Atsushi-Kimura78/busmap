@@ -16,6 +16,7 @@ import jp.busmap.app.data.LatLon
 import jp.busmap.app.data.RouteShape
 import jp.busmap.app.data.SettingsStore
 import jp.busmap.app.data.computeApproaching
+import jp.busmap.app.data.visibleBuses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,6 +35,7 @@ data class BusUiState(
     val lastUpdatedEpochMs: Long? = null,
     val favoritePoleIds: List<String> = emptyList(),
     val selectedStopPoleId: String? = null,
+    val selectedPatternId: String? = null,
     val approaching: List<ApproachingBus> = emptyList(),
     /** Per-operator bus count regardless of selection; null = not loaded yet. */
     val busCounts: Map<Operator, Int?> = emptyMap(),
@@ -59,11 +61,13 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private val loading = HashSet<Operator>()
     private val errors = HashMap<Operator, String>()
     private val jobs = HashMap<Operator, Job>()
-    private var selectedOps: Set<Operator> = Operator.values().toSet()
+    private var selectedOps: Set<Operator> = settings.selectedOperators()
     private var selectedStopPoleId: String? = null
+    private var selectedPatternId: String? = null
     private var routeShape: RouteShape? = null
     private var departures: List<Departure> = emptyList()
     private var routeToken: Long = 0L
+    private var timetableToken: Long = 0L
     private var mapFocusPoleId: String? = null
     private var mapFocusSeq: Int = 0
 
@@ -79,18 +83,18 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         if (operator in selectedOps) {
             if (selectedOps.size <= 1) return
             selectedOps = selectedOps - operator
+            settings.setSelectedOperators(selectedOps)
             jobs.remove(operator)?.cancel()
             loading.remove(operator)
             errors.remove(operator)
             val stop = selectedStopPoleId
             if (stop != null && data.getValue(operator).poles.containsKey(stop)) {
-                selectedStopPoleId = null
+                clearStopSelection()
             }
-            clearRouteShape()
             publish()
         } else {
             selectedOps = selectedOps + operator
-            clearRouteShape()
+            settings.setSelectedOperators(selectedOps)
             publish()
             startLoop(operator)
         }
@@ -111,26 +115,25 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectStop(poleId: String?) {
-        selectedStopPoleId = poleId
         if (poleId == null) {
-            clearRouteShape()
-            departures = emptyList()
+            clearStopSelection()
             publish()
         } else {
-            loadTimetable(poleId)
-            publish()
+            selectStopRoute(poleId, patternId = null, reloadTimetable = true)
         }
     }
 
     private fun loadTimetable(poleId: String) {
-        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
+        val token = ++timetableToken
         departures = emptyList()
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
         val operator = pole.operator
         val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         if (operator == Operator.TOKYU && key == null) return
         viewModelScope.launch {
             try {
                 val all = repository.stopTimetable(operator, poleId, key)
+                if (token != timetableToken) return@launch
                 val now = java.time.LocalTime.now()
                 val dow = java.time.LocalDate.now().dayOfWeek
                 fun calendarMatches(cal: String?): Boolean {
@@ -163,17 +166,71 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Stop tap (e.g. Tokyu, no realtime buses): select stop and highlight its route like a bus tap. */
-    fun onStopRouteSelected(poleId: String) {
+    /**
+     * バス停タップで路線を選び、路線線とその路線のバスだけを表示する。
+     * 複数路線が通る場合はまず先頭路線を表示し、カードのチップで切り替えられる。
+     */
+    fun onStopRouteSelected(poleId: String, patternId: String? = null) {
+        selectStopRoute(poleId, patternId, reloadTimetable = true)
+    }
+
+    fun onRouteSelected(patternId: String) {
+        val poleId = selectedStopPoleId ?: return
+        selectStopRoute(poleId, patternId, reloadTimetable = false)
+    }
+
+    private fun selectStopRoute(
+        poleId: String,
+        patternId: String?,
+        reloadTimetable: Boolean
+    ) {
+        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] } ?: return
         selectedStopPoleId = poleId
-        loadTimetable(poleId)
-        val pole = data.values.firstNotNullOfOrNull { it.poles[poleId] }
-        val patternId = pole?.patternIds?.firstOrNull()
-        val token = ++routeToken
+        if (reloadTimetable) loadTimetable(poleId)
+
+        val availablePatternIds = pole.patternIds
+            .distinct()
+            .filter { it in data.getValue(pole.operator).patterns }
+        val chosenPatternId = patternId?.takeIf { it in pole.patternIds }
+            ?: availablePatternIds.firstOrNull()
+            ?: pole.patternIds.firstOrNull()
+
+        selectedPatternId = chosenPatternId
         routeShape = null
+        val token = ++routeToken
         publish()
-        if (pole == null || patternId == null) return
-        val operator = pole.operator
+
+        if (chosenPatternId != null) {
+            loadRouteShape(pole.operator, chosenPatternId, token)
+        }
+    }
+
+    fun showStopOnMap(poleId: String) {
+        selectStopRoute(poleId, patternId = null, reloadTimetable = true)
+        mapFocusPoleId = poleId
+        mapFocusSeq++
+        publish()
+    }
+
+    fun consumeMapFocus() {
+        if (mapFocusPoleId == null) return
+        mapFocusPoleId = null
+        publish()
+    }
+
+    fun onBusSelected(bus: BusVehicle?) {
+        // バスカードを閉じたときはバス停・路線表示へ戻るだけなので、路線は消さない。
+        if (bus == null) return
+        val patternId = bus.patternId ?: return
+        if (selectedPatternId == patternId && routeShape?.patternId == patternId) return
+        selectedPatternId = patternId
+        routeShape = null
+        val token = ++routeToken
+        publish()
+        loadRouteShape(bus.operator, patternId, token)
+    }
+
+    private fun loadRouteShape(operator: Operator, patternId: String, token: Long) {
         val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         if (operator == Operator.TOKYU && key == null) return
         viewModelScope.launch {
@@ -190,47 +247,17 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 路線線が取れなくてもバス停カードとバス表示は続ける。
             }
         }
     }
 
-    fun showStopOnMap(poleId: String) {
-        selectedStopPoleId = poleId
-        mapFocusPoleId = poleId
-        mapFocusSeq++
-        publish()
-    }
-
-    fun consumeMapFocus() {
-        if (mapFocusPoleId == null) return
-        mapFocusPoleId = null
-        publish()
-    }
-
-    fun onBusSelected(bus: BusVehicle?) {
-        val token = ++routeToken
-        if (routeShape != null) {
-            routeShape = null
-            publish()
-        }
-        if (bus == null) return
-        val patternId = bus.patternId ?: return
-        val operator = bus.operator
-        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
-        if (operator == Operator.TOKYU && key == null) return
-        viewModelScope.launch {
-            try {
-                val shape = repository.routeShape(operator, patternId, key)
-                if (token == routeToken && shape != null) {
-                    routeShape = shape
-                    publish()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Card-only fallback: no highlight, no error banner.
-            }
-        }
+    private fun clearStopSelection() {
+        selectedStopPoleId = null
+        selectedPatternId = null
+        departures = emptyList()
+        timetableToken++
+        clearRouteShape()
     }
 
     private fun fallbackShape(operator: Operator, patternId: String): RouteShape? {
@@ -255,7 +282,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publish() {
         val sel = Operator.values().filter { it in selectedOps }
-        val buses = sel.flatMap { data.getValue(it).buses }
+        val allBuses = sel.flatMap { data.getValue(it).buses }
         val poles = HashMap<String, BusStopPole>()
         val patterns = HashMap<String, RoutePattern>()
         sel.forEach {
@@ -264,7 +291,18 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         }
         val favorites = sel.flatMap { settings.favoritePoleIds(it) }.distinct()
         val stop = selectedStopPoleId?.takeIf { poles.containsKey(it) }
-        if (stop == null) selectedStopPoleId = null
+        if (stop == null) {
+            selectedStopPoleId = null
+            selectedPatternId = null
+            routeShape = null
+            departures = emptyList()
+        }
+        val selectedPole = stop?.let { poles[it] }
+        val pattern = selectedPatternId?.takeIf {
+            selectedPole != null && it in selectedPole.patternIds
+        }
+        if (pattern == null) selectedPatternId = null
+        val buses = visibleBuses(allBuses, pattern)
         val focus = mapFocusPoleId?.takeIf { poles.containsKey(it) }
         if (focus == null) mapFocusPoleId = null
         val approaching = if (stop == null) emptyList() else computeApproaching(stop, buses, patterns, poles)
@@ -282,6 +320,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             lastUpdatedEpochMs = sel.mapNotNull { data.getValue(it).lastUpdated }.maxOrNull(),
             favoritePoleIds = favorites,
             selectedStopPoleId = stop,
+            selectedPatternId = pattern,
             approaching = approaching,
             busCounts = counts,
             routeShape = routeShape,

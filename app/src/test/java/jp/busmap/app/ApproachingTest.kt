@@ -5,6 +5,7 @@ import jp.busmap.app.data.BusVehicle
 import jp.busmap.app.data.Operator
 import jp.busmap.app.data.RoutePattern
 import jp.busmap.app.data.computeApproaching
+import jp.busmap.app.data.visibleBuses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,5 +107,20 @@ class ApproachingTest {
         assertEquals(listOf("near", "edge"), result.map { it.vehicle.id })
         assertEquals(listOf(1, 30), result.map { it.stopsAway })
         assertEquals(listOf(2, 60), result.map { it.etaMinutes })
+    }
+
+    @Test
+    fun visibleBuses_hidesVehiclesUntilRouteSelected() {
+        val buses = listOf(
+            bus("b1", "A", pattern = "pat1"),
+            bus("b2", "A", pattern = "pat2"),
+            bus("b3", "A", pattern = null)
+        )
+
+        assertTrue(visibleBuses(buses, selectedPatternId = null).isEmpty())
+        assertEquals(
+            listOf("b1"),
+            visibleBuses(buses, selectedPatternId = "pat1").map { it.id }
+        )
     }
 }
