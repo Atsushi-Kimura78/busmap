@@ -567,11 +567,11 @@ fun MapTab(
                 )
                 style.addLayer(
                     CircleLayer(TOKYU_STOPS_LAYER_ID, TOKYU_STOPS_SOURCE_ID).withProperties(
-                        PropertyFactory.circleRadius(4f),
+                        PropertyFactory.circleRadius(5f),
                         PropertyFactory.circleColor("#D32F2F"),
                         PropertyFactory.circleStrokeColor("#FFFFFF"),
                         PropertyFactory.circleStrokeWidth(1.5f)
-                    ).apply { minZoom = 13f }
+                    ).apply { minZoom = 11f }
                 )
 
                 // Selected stop highlight (above the bus layer, below favorite stars)
