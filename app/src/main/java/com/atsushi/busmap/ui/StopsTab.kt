@@ -260,6 +260,41 @@ internal fun SelectedStopCard(
                     modifier = Modifier.padding(top = 4.dp, end = 12.dp)
                 )
             }
+            if (state.departures.isNotEmpty()) {
+                Text(
+                    "次の発車（時刻表）",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                )
+                val now = java.time.LocalTime.now()
+                state.departures.forEach { dep ->
+                    val parts = dep.time.split(":")
+                    val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                    val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                    val diff = (h % 24) * 60 + m - (now.hour * 60 + now.minute)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(end = 12.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${dep.time}  ${dep.destination?.let { it + "行き" } ?: ""}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            if (diff >= 0) "あと${diff}分" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Text(
+                    "※時刻表ベース。遅延は反映されません",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+            }
             Text(
                 "接近中のバス",
                 style = MaterialTheme.typography.titleSmall,

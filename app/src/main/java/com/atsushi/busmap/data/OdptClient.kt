@@ -36,14 +36,21 @@ class OdptClient {
         return withContext(Dispatchers.Default) { parseRouteShape(body, operator) }
     }
 
+    suspend fun fetchStopTimetable(operator: Operator, poleId: String, consumerKey: String?): List<Departure> {
+        val body = get("odpt:BusstopPoleTimetable", operator, consumerKey, busstopPole = poleId)
+        Log.d(TAG, "timetable raw head=${body.take(400)}")
+        return withContext(Dispatchers.Default) { parseStopTimetable(body) }
+    }
+
     private suspend fun get(
         resource: String,
         operator: Operator,
         consumerKey: String?,
-        sameAs: String? = null
+        sameAs: String? = null,
+        busstopPole: String? = null
     ): String =
         withContext(Dispatchers.IO) {
-            val url = buildUrl(resource, operator, consumerKey, sameAs)
+            val url = buildUrl(resource, operator, consumerKey, sameAs, busstopPole)
             Log.d(TAG, "GET $resource operator=${operator.name} keySet=${!consumerKey.isNullOrBlank()}")
             val conn = URL(url).openConnection() as HttpURLConnection
             try {
@@ -80,7 +87,8 @@ class OdptClient {
             resource: String,
             operator: Operator,
             consumerKey: String?,
-            sameAs: String? = null
+            sameAs: String? = null,
+            busstopPole: String? = null
         ): String {
             val sb = StringBuilder()
             when (operator) {
@@ -88,7 +96,9 @@ class OdptClient {
                 Operator.TOKYU -> sb.append(TOKYU_BASE)
             }
             sb.append(resource)
-            if (sameAs != null) {
+            if (busstopPole != null) {
+                sb.append("?odpt:busstopPole=").append(enc(busstopPole))
+            } else if (sameAs != null) {
                 sb.append("?owl:sameAs=").append(enc(sameAs))
             } else {
                 sb.append("?odpt:operator=").append(enc(operator.odptId))
@@ -236,4 +246,27 @@ fun parseRouteShape(json: String, operator: Operator): RouteShape? {
         destinationName = sorted.lastOrNull()?.second,
         points = points
     )
+}
+
+fun parseStopTimetable(json: String): List<Departure> {
+    val arr = JSONArray(json)
+    val out = ArrayList<Departure>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val calendar = o.strOrNull("odpt:calendar")
+        val objects = o.optJSONArray("odpt:busstopPoleTimetableObject")
+            ?: o.optJSONArray("odpt:busTimetableObject")
+        if (objects == null) {
+            o.strOrNull("odpt:departureTime")?.let {
+                out.add(Departure(it, o.strOrNull("odpt:destinationSign"), calendar))
+            }
+            continue
+        }
+        for (j in 0 until objects.length()) {
+            val e = objects.optJSONObject(j) ?: continue
+            val time = e.strOrNull("odpt:departureTime") ?: continue
+            out.add(Departure(time, e.strOrNull("odpt:destinationSign"), calendar))
+        }
+    }
+    return out
 }

@@ -27,6 +27,9 @@ class BusRepository(private val client: OdptClient = OdptClient()) {
         result
     }
 
+    suspend fun stopTimetable(operator: Operator, poleId: String, consumerKey: String?): List<Departure> =
+        client.fetchStopTimetable(operator, poleId, consumerKey)
+
     suspend fun refreshBuses(operator: Operator, consumerKey: String?): List<BusVehicle> =
         client.fetchBuses(operator, consumerKey)
 
