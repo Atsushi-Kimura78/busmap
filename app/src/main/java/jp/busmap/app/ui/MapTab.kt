@@ -155,6 +155,11 @@ private const val STOP_HL_LAYER_ID = "selected-stop-highlight-layer"
 // Badge bitmaps are 144px with a ~130px badge circle (about 3x final size).
 // Rendered dp ~= bitmapPx * iconSize / density => 130 * 0.42 / 2.75 ~= 20dp on a Pixel 9a.
 private const val BADGE_ICON_SIZE = 0.42f
+
+// 案A: バスは横長・色ベタで大きく、バス停は縦長の白い標識で小さくする。
+// Pixel 9a (density 2.75) でバス約32x23dp、バス停約20x28dp。
+private const val BUS_ICON_SIZE = 0.52f
+private const val STOP_ICON_SIZE = 0.56f
 private const val BADGE_CANVAS = 144
 private const val BADGE_CX = 72f
 private const val BADGE_CY = 70f
@@ -212,24 +217,13 @@ private fun drawBusIcon(c: Canvas, bandColor: Int) {
 
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFFFFDF5.toInt()
+        color = bandColor
     }
     c.drawRoundRect(body, radius, radius, fill)
 
-    c.save()
-    val clip = Path().apply { addRoundRect(body, radius, radius, Path.Direction.CW) }
-    c.clipPath(clip)
-    val band = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = bandColor
-    }
-    c.drawRect(RectF(4f, 4f, 80f, 8f), band)
-    c.drawRect(RectF(4f, 31f, 80f, 39f), band)
-    c.restore()
-
     val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFBFD4E4.toInt()
+        color = 0xFFE8F6FF.toInt()
     }
     var wx = 9f
     for (i in 0 until 4) {
@@ -240,8 +234,8 @@ private fun drawBusIcon(c: Canvas, bandColor: Int) {
 
     val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = bandColor
-        strokeWidth = 1.6f
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = 2.5f
     }
     c.drawRoundRect(body, radius, radius, edge)
 
@@ -251,7 +245,7 @@ private fun drawBusIcon(c: Canvas, bandColor: Int) {
     }
     val hub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFE0E0E0.toInt()
+        color = 0xFFFFFFFF.toInt()
     }
     for (x in wheelXs) {
         c.drawCircle(x, wheelY, wheelR, tire)
@@ -260,58 +254,56 @@ private fun drawBusIcon(c: Canvas, bandColor: Int) {
 }
 
 private fun createBusBitmap(bandColor: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    // 案A: 丸バッジをやめ、事業者色ベタの横長車両そのものをマーカーにする。
+    val bmp = Bitmap.createBitmap(168, 120, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    drawBadge(c, bandColor)
-    val s = 0.95f
     c.save()
-    c.translate(BADGE_CX - 42f * s, BADGE_CY - 27f * s)
-    c.scale(s, s)
+    c.translate(0f, 4f)
+    c.scale(2f, 2f)
     drawBusIcon(c, bandColor)
     c.restore()
     return bmp
 }
 
-// Red bus-stop sign: round BUS sign on top, timetable board below.
+// 案A: 白い四角標識に「停」とポール。バスの横長・色ベタと形で区別する。
 private fun createBusStopBitmap(bandColor: Int): Bitmap {
-    val bmp = Bitmap.createBitmap(BADGE_CANVAS, BADGE_CANVAS, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap(96, 136, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    drawBadge(c, bandColor)
-    val red = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = bandColor
+        color = 0x44000000
     }
+    c.drawRoundRect(RectF(10f, 10f, 90f, 90f), 12f, 12f, shadow)
+
+    val pole = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF546E7A.toInt()
+    }
+    c.drawRect(RectF(45f, 84f, 51f, 132f), pole)
+
+    val sign = RectF(8f, 6f, 88f, 86f)
     val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = 0xFFFFFFFF.toInt()
     }
-    val gray = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = 0xFF757575.toInt()
+    c.drawRoundRect(sign, 12f, 12f, white)
+
+    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = bandColor
+        strokeWidth = 8f
     }
-    // round sign with white band (kept clear of the badge top)
-    c.save()
-    val clip = android.graphics.Path().apply { addCircle(BADGE_CX, 50f, 20f, android.graphics.Path.Direction.CW) }
-    c.clipPath(clip)
-    c.drawCircle(BADGE_CX, 50f, 20f, red)
-    c.drawRect(RectF(BADGE_CX - 20f, 42f, BADGE_CX + 20f, 58f), white)
-    c.restore()
+    c.drawRoundRect(sign, 12f, 12f, border)
+
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF37474F.toInt()
-        textSize = 14f
+        color = bandColor
+        textSize = 54f
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
     val fm = text.fontMetrics
-    c.drawText("BUS", BADGE_CX, 50f - (fm.ascent + fm.descent) / 2f, text)
-    c.drawRect(RectF(BADGE_CX - 2.5f, 69f, BADGE_CX + 2.5f, 75f), gray)
-    // timetable board
-    c.drawRoundRect(RectF(BADGE_CX - 17f, 75f, BADGE_CX + 17f, 109f), 3f, 3f, gray)
-    c.drawRect(RectF(BADGE_CX - 13f, 79f, BADGE_CX + 13f, 105f), white)
-    for (i in 0 until 3) {
-        val y = 84f + i * 6f
-        c.drawRoundRect(RectF(BADGE_CX - 9f, y, BADGE_CX + 9f, y + 3f), 1.5f, 1.5f, gray)
-    }
+    c.drawText("停", 48f, 46f - (fm.ascent + fm.descent) / 2f, text)
     return bmp
 }
 
@@ -589,7 +581,8 @@ fun MapTab(
                 style.addLayer(
                     SymbolLayer(STOPS_LAYER_ID, STOPS_SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(stopIconExpr),
-                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
+                        PropertyFactory.iconSize(STOP_ICON_SIZE),
+                        PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
                     )
@@ -621,11 +614,11 @@ fun MapTab(
                     Expression.stop(Operator.TOEI.name, toeiExpr),
                     Expression.stop(Operator.TOKYU.name, tokyuExpr)
                 )
-                // Badge ~20dp on screen (see BADGE_ICON_SIZE comment).
+                // 案A: バスはバス停より大きい横長マーカーにする。
                 style.addLayer(
                     SymbolLayer(LAYER_ID, SOURCE_ID).withProperties(
                         PropertyFactory.iconImage(iconExpr),
-                        PropertyFactory.iconSize(BADGE_ICON_SIZE),
+                        PropertyFactory.iconSize(BUS_ICON_SIZE),
                         PropertyFactory.iconAllowOverlap(true),
                         PropertyFactory.iconIgnorePlacement(true)
                     )
