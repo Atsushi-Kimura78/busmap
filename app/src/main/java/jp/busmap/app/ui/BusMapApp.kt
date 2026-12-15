@@ -1,4 +1,4 @@
-package com.atsushi.busmap.ui
+package jp.busmap.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -67,7 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.atsushi.busmap.data.Operator
+import jp.busmap.app.data.Operator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

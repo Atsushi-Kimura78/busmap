@@ -1,10 +1,10 @@
-package com.atsushi.busmap
+package jp.busmap.app
 
-import com.atsushi.busmap.data.BusStopPole
-import com.atsushi.busmap.data.BusVehicle
-import com.atsushi.busmap.data.Operator
-import com.atsushi.busmap.data.RoutePattern
-import com.atsushi.busmap.data.computeApproaching
+import jp.busmap.app.data.BusStopPole
+import jp.busmap.app.data.BusVehicle
+import jp.busmap.app.data.Operator
+import jp.busmap.app.data.RoutePattern
+import jp.busmap.app.data.computeApproaching
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

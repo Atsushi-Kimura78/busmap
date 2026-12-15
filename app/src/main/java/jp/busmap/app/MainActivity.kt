@@ -1,4 +1,4 @@
-package com.atsushi.busmap
+package jp.busmap.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -6,9 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import org.maplibre.android.MapLibre
-import com.atsushi.busmap.ui.BusMapApp
-import com.atsushi.busmap.ui.BusViewModel
-import com.atsushi.busmap.ui.theme.BusMapTheme
+import jp.busmap.app.ui.BusMapApp
+import jp.busmap.app.ui.BusViewModel
+import jp.busmap.app.ui.theme.BusMapTheme
 
 class MainActivity : ComponentActivity() {
 

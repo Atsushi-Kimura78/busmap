@@ -1,4 +1,4 @@
-package com.atsushi.busmap.data
+package jp.busmap.app.data
 
 enum class Operator(val odptId: String, val labelJa: String) {
     TOEI("odpt.Operator:Toei", "都営バス"),

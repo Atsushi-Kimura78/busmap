@@ -1,4 +1,4 @@
-package com.atsushi.busmap.ui.theme
+package jp.busmap.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme

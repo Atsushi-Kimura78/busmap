@@ -12,13 +12,13 @@ plugins {
 }
 
 android {
-    namespace = "com.atsushi.busmap"
-    compileSdk = 35
+    namespace = "jp.busmap.app"
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.atsushi.busmap"
+        applicationId = "jp.busmap.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
         // TODO: 東急バス用ODPTトークンを設定する。local.properties に ODPT_CONSUMER_KEY=xxxx と書く
@@ -29,7 +29,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
