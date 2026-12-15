@@ -111,6 +111,9 @@ private fun JSONObject.strOrNull(key: String): String? {
 
 private fun JSONObject.strOrEmpty(key: String): String = strOrNull(key) ?: ""
 
+private fun JSONObject.titleJa(): String =
+    strOrNull("dc:title") ?: optJSONObject("title")?.strOrNull("ja") ?: strOrEmpty("title")
+
 fun parseBuses(json: String, operator: Operator): List<BusVehicle> {
     val arr = JSONArray(json)
     val out = ArrayList<BusVehicle>(arr.length())
@@ -155,7 +158,7 @@ fun parsePoles(json: String, operator: Operator): List<BusStopPole> {
             BusStopPole(
                 id = id,
                 operator = operator,
-                title = o.strOrEmpty("dc:title"),
+                title = o.titleJa(),
                 kana = o.strOrEmpty("odpt:kana"),
                 lat = lat,
                 lon = lon,

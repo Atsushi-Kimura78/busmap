@@ -276,7 +276,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (poles, patterns) = repository.loadStatic(operator, key)
                 if (operator !in selectedOps) return false
-                Log.d("busmap-odpt", "${operator.name} static poles=${poles.size} patterns=${patterns.size}")
+                Log.d("busmap-odpt", "${operator.name} static poles=${poles.size} patterns=${patterns.size} sample=${poles.take(3).map { it.title + "/" + it.kana }}")
                 d.poles = poles.associateBy { it.id }
                 d.patterns = patterns.associateBy { it.id }
             } catch (e: CancellationException) {
