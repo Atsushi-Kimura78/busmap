@@ -79,12 +79,7 @@ class OdptClient {
             val sb = StringBuilder()
             when (operator) {
                 Operator.TOEI -> sb.append(TOEI_BASE)
-                Operator.TOKYU -> {
-                    if (consumerKey.isNullOrBlank()) {
-                        throw IOException("ODPTコンシューマキーが未設定です")
-                    }
-                    sb.append(TOKYU_BASE)
-                }
+                Operator.TOKYU -> sb.append(TOKYU_BASE)
             }
             sb.append(resource)
             if (sameAs != null) {
@@ -93,7 +88,7 @@ class OdptClient {
                 sb.append("?odpt:operator=").append(enc(operator.odptId))
             }
             if (operator == Operator.TOKYU) {
-                sb.append("&acl:consumerKey=").append(enc(consumerKey!!.trim()))
+                sb.append("&acl:consumerKey=").append(enc(consumerKey.orEmpty().trim()))
             }
             return sb.toString()
         }

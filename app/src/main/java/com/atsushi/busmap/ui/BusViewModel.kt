@@ -1,5 +1,7 @@
 package com.atsushi.busmap.ui
 
+import com.atsushi.busmap.BuildConfig
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,7 +30,6 @@ data class BusUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val lastUpdatedEpochMs: Long? = null,
-    val consumerKeySet: Boolean = false,
     val favoritePoleIds: List<String> = emptyList(),
     val selectedStopPoleId: String? = null,
     val approaching: List<ApproachingBus> = emptyList(),
@@ -37,11 +38,7 @@ data class BusUiState(
     val routeShape: RouteShape? = null,
     val mapFocusPoleId: String? = null,
     val mapFocusSeq: Int = 0
-) {
-    /** True when Tokyu is selected but no consumer key is configured. */
-    val needsKey: Boolean
-        get() = Operator.TOKYU in selectedOperators && !consumerKeySet
-}
+)
 
 class BusViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -99,27 +96,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         selectedOps.forEach { startLoop(it) }
     }
 
-    fun setConsumerKey(key: String?) {
-        settings.consumerKey = key
-        val isSet = settings.consumerKey != null
-        clearRouteShape()
-        if (Operator.TOKYU in selectedOps) {
-            if (isSet) {
-                errors.remove(Operator.TOKYU)
-                publish()
-                startLoop(Operator.TOKYU)
-                return
-            } else {
-                jobs.remove(Operator.TOKYU)?.cancel()
-                loading.remove(Operator.TOKYU)
-                errors.remove(Operator.TOKYU)
-                val d = data.getValue(Operator.TOKYU)
-                d.buses = emptyList()
-                d.lastUpdated = null
-            }
-        }
-        publish()
-    }
 
     fun toggleFavorite(poleId: String) {
         val operator = data.values.firstNotNullOfOrNull { it.poles[poleId]?.operator }
@@ -157,7 +133,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         if (bus == null) return
         val patternId = bus.patternId ?: return
         val operator = bus.operator
-        val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         if (operator == Operator.TOKYU && key == null) return
         viewModelScope.launch {
             try {
@@ -206,7 +182,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             loading = sel.any { it in loading },
             error = sel.firstNotNullOfOrNull { errors[it] },
             lastUpdatedEpochMs = sel.mapNotNull { data.getValue(it).lastUpdated }.maxOrNull(),
-            consumerKeySet = settings.consumerKey != null,
             favoritePoleIds = favorites,
             selectedStopPoleId = stop,
             approaching = approaching,
@@ -230,7 +205,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Returns false if the loop should stop (e.g. API key required but missing). */
     private suspend fun loadOnce(operator: Operator): Boolean {
-        val key: String? = if (operator == Operator.TOKYU) settings.consumerKey else null
+        val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         val d = data.getValue(operator)
         if (operator == Operator.TOKYU && key == null) {
             d.buses = emptyList()

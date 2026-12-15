@@ -205,7 +205,6 @@ private fun OperatorCard(
 }
 
 private fun operatorSubtitle(state: BusUiState, operator: Operator): String {
-    if (operator == Operator.TOKYU && !state.consumerKeySet) return "トークン未設定"
     val count = state.busCounts[operator]
     return "運行中 ${count?.toString() ?: "--"}台"
 }
@@ -290,7 +289,6 @@ fun BusMapApp(viewModel: BusViewModel) {
                 if (tab == 0) {
                     MapTab(
                         state = state,
-                        onOpenSettings = { showSettings = true },
                         onBusSelected = { viewModel.onBusSelected(it) },
                         onSelectStop = { viewModel.selectStop(it) },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
@@ -306,7 +304,6 @@ fun BusMapApp(viewModel: BusViewModel) {
                             tab = 0
                         },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
-                        onOpenSettings = { showSettings = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -315,14 +312,7 @@ fun BusMapApp(viewModel: BusViewModel) {
     }
 
     if (showSettings) {
-        SettingsDialog(
-            consumerKeySet = state.consumerKeySet,
-            onSave = { key ->
-                viewModel.setConsumerKey(key)
-                showSettings = false
-            },
-            onDismiss = { showSettings = false }
-        )
+        SettingsDialog(onDismiss = { showSettings = false })
     }
 }
 
@@ -369,34 +359,9 @@ private fun StatusArea(state: BusUiState, onRetry: () -> Unit) {
     }
 }
 
-@Composable
-internal fun KeyGuidanceCard(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ODPTトークンが必要です", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "東急バスのデータを表示するには、ODPT(公共交通オープンデータセンター)のコンシューマキーを設定画面で入力してください。",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            TextButton(onClick = onOpenSettings) { Text("設定を開く") }
-        }
-    }
-}
 
 @Composable
-private fun SettingsDialog(
-    consumerKeySet: Boolean,
-    onSave: (String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var key by remember { mutableStateOf("") }
+private fun SettingsDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("設定") },
@@ -405,26 +370,6 @@ private fun SettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("ODPTコンシューマキー(東急バス用)", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (consumerKeySet) "状態: 設定済み" else "状態: 未設定",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    singleLine = true,
-                    label = { Text("コンシューマキー") },
-                    placeholder = { Text(if (consumerKeySet) "新しいキーで上書き" else "キーを入力") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "入力したキーはこの端末内にのみ保存され、ODPTのAPIへのリクエスト以外には送信されません。都営バスはキーなしで利用できます。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("データ出典", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "バス位置・停留所・路線データ: 公共交通オープンデータセンター(ODPT)、東京都交通局、東急バス\n" +
@@ -436,18 +381,6 @@ private fun SettingsDialog(
             }
         },
         confirmButton = {
-            Row {
-                TextButton(
-                    onClick = { onSave(null) },
-                    enabled = consumerKeySet
-                ) { Text("クリア") }
-                TextButton(
-                    onClick = { onSave(key.trim().ifBlank { null }) },
-                    enabled = key.isNotBlank()
-                ) { Text("保存") }
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onDismiss) { Text("閉じる") }
         }
     )

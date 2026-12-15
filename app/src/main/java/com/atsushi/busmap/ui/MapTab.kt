@@ -421,7 +421,6 @@ private fun computeBearing(lat1: Double, lon1: Double, lat2: Double, lon2: Doubl
 @Composable
 fun MapTab(
     state: BusUiState,
-    onOpenSettings: () -> Unit,
     onBusSelected: (BusVehicle?) -> Unit,
     onSelectStop: (String?) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -854,8 +853,7 @@ fun MapTab(
     val selectedStopPole: BusStopPole? =
         if (selectedBus == null) state.selectedStopPoleId?.let { state.polesById[it] } else null
 
-    val needsKey = state.needsKey
-    val showCount = state.selectedOperators.any { it != Operator.TOKYU || state.consumerKeySet }
+    val showCount = state.buses.isNotEmpty()
 
     Box(modifier = modifier) {
         AndroidView(
@@ -870,9 +868,6 @@ fun MapTab(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (needsKey) {
-                KeyGuidanceCard(onOpenSettings = onOpenSettings)
-            }
             if (showCount && selectedBus == null && selectedStopPole == null) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

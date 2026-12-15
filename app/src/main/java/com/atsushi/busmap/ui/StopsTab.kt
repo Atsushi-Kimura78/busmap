@@ -46,11 +46,9 @@ fun StopsTab(
     onSelectStop: (String?) -> Unit,
     onShowOnMap: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val needsKey = state.needsKey
 
     val searchResult = remember(state.polesById, query) {
         val q = query.trim()
@@ -75,15 +73,6 @@ fun StopsTab(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {
-        if (needsKey) {
-            item(key = "guidance") {
-                KeyGuidanceCard(
-                    onOpenSettings = onOpenSettings,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-        }
-
         item(key = "search") {
             OutlinedTextField(
                 value = query,
@@ -140,7 +129,7 @@ fun StopsTab(
             item(key = "empty") {
                 Text(
                     text = if (state.polesById.isEmpty()) {
-                        if (needsKey) "キーを設定するとバス停が表示されます" else "バス停データを読み込み中、または未取得です"
+                        "バス停データを読み込み中、または未取得です"
                     } else {
                         "該当するバス停がありません"
                     },
