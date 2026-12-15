@@ -59,6 +59,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -138,6 +140,34 @@ private fun BusIllustration(color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun BusStopIllustration(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(width = 26.dp, height = 26.dp)) {
+        val w = size.width
+        val cx = w / 2f
+        val gray = Color(0xFF757575)
+        // round sign with white band
+        drawCircle(color = color, radius = w * 0.24f, center = Offset(cx, w * 0.26f))
+        drawRect(color = Color.White, topLeft = Offset(cx - w * 0.24f, w * 0.17f), size = Size(w * 0.48f, w * 0.18f))
+        drawIntoCanvas { canvas ->
+            val paint = android.graphics.Paint().apply {
+                this.color = android.graphics.Color.rgb(55, 71, 79)
+                textSize = w * 0.17f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            canvas.nativeCanvas.drawText("BUS", cx, w * 0.315f, paint)
+        }
+        // pole + timetable board
+        drawRect(color = gray, topLeft = Offset(cx - w * 0.03f, w * 0.48f), size = Size(w * 0.06f, w * 0.08f))
+        drawRoundRect(color = gray, topLeft = Offset(cx - w * 0.20f, w * 0.56f), size = Size(w * 0.40f, w * 0.38f), cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+        drawRect(color = Color.White, topLeft = Offset(cx - w * 0.15f, w * 0.60f), size = Size(w * 0.30f, w * 0.30f))
+        for (i in 0 until 3) {
+            drawRoundRect(color = gray, topLeft = Offset(cx - w * 0.10f, w * (0.65f + i * 0.09f)), size = Size(w * 0.20f, w * 0.04f), cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()))
+        }
+    }
+}
+
+@Composable
 private fun OperatorCard(
     operator: Operator,
     selected: Boolean,
@@ -163,7 +193,16 @@ private fun OperatorCard(
                 .padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BusIllustration(color = color)
+                Box(
+                    modifier = Modifier.size(width = 40.dp, height = 26.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (operator == Operator.TOKYU) {
+                        BusStopIllustration(color = color)
+                    } else {
+                        BusIllustration(color = color)
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = operator.labelJa,
