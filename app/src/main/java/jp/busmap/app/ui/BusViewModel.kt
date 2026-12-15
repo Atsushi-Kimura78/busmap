@@ -1,6 +1,5 @@
 package jp.busmap.app.ui
 
-import android.util.Log
 import jp.busmap.app.BuildConfig
 
 import android.app.Application
@@ -156,12 +155,10 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
                     .sortedBy { it.first }
                     .take(3)
                     .map { it.second }
-                Log.d("busmap-odpt", "timetable ${operator.name} all=${all.size} next=${departures.map { it.time }}")
                 publish()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("busmap-odpt", "timetable failed: ${e.message}")
             }
         }
     }
@@ -186,7 +183,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
                     // 東急等 ug:region が無い場合はバス停の並びを結んで路線線にする
                     shape = fallbackShape(operator, patternId)
                 }
-                Log.d("busmap-odpt", "stop route shape ${operator.name} pattern=$patternId points=${shape?.points?.size}")
                 if (token == routeToken && shape != null) {
                     routeShape = shape
                     publish()
@@ -194,7 +190,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("busmap-odpt", "stop route shape failed: ${e.message}")
             }
         }
     }
@@ -311,9 +306,7 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun loadOnce(operator: Operator): Boolean {
         val key: String? = if (operator == Operator.TOKYU) BuildConfig.ODPT_CONSUMER_KEY.takeIf { it.isNotBlank() } else null
         val d = data.getValue(operator)
-        Log.d("busmap-odpt", "loadOnce ${operator.name} keySet=${key != null}")
         if (operator == Operator.TOKYU && key == null) {
-            Log.w("busmap-odpt", "TOKYU skipped: ODPT_CONSUMER_KEY is blank (check local.properties)")
             d.buses = emptyList()
             d.lastUpdated = null
             loading.remove(operator)
@@ -330,7 +323,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val (poles, patterns) = repository.loadStatic(operator, key)
                 if (operator !in selectedOps) return false
-                Log.d("busmap-odpt", "${operator.name} static poles=${poles.size} patterns=${patterns.size} sample=${poles.take(3).map { it.title + "/" + it.kana }}")
                 d.poles = poles.associateBy { it.id }
                 d.patterns = patterns.associateBy { it.id }
             } catch (e: CancellationException) {
@@ -355,7 +347,6 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val buses = repository.refreshBuses(operator, key)
             if (operator !in selectedOps) return false
-            Log.d("busmap-odpt", "${operator.name} buses=${buses.size}")
             d.buses = buses
             d.lastUpdated = System.currentTimeMillis()
             errors.remove(operator)

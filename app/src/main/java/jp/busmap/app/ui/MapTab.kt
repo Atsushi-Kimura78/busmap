@@ -1,6 +1,5 @@
 package jp.busmap.app.ui
 
-import android.util.Log
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -889,7 +888,6 @@ fun MapTab(
         } else {
             emptyList()
         }
-        Log.d("busmap-odpt", "tokyu stop dots=${features.size}")
         source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
