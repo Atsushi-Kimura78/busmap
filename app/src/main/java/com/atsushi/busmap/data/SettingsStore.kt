@@ -9,6 +9,20 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("busmap_settings", Context.MODE_PRIVATE)
 
+    fun favoritePoleIds(operator: Operator): List<String> {
+        val raw = prefs.getString(favoritesKey(operator), null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = ArrayList<String>(array.length())
+            for (i in 0 until array.length()) {
+                val s = array.optString(i, "")
+                if (s.isNotEmpty() && s !in list) list.add(s)
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 
     fun setFavorite(operator: Operator, poleId: String, favorite: Boolean) {
         val current = favoritePoleIds(operator).toMutableList()
