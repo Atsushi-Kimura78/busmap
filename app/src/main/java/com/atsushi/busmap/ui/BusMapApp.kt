@@ -141,7 +141,7 @@ private fun BusIllustration(color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 private fun BusStopIllustration(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(width = 40.dp, height = 40.dp)) {
+    Canvas(modifier = modifier.size(width = 26.dp, height = 26.dp)) {
         val w = size.width
         val cx = w / 2f
         val gray = Color(0xFF757575)
